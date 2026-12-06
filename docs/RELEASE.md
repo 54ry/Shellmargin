@@ -24,8 +24,12 @@ git push origin refs/tags/v0.1.0
 git archive --format=tar --prefix=codex-tui-v0.1.0/ v0.1.0 | gzip -n > codex-tui-v0.1.0-source.tar.gz
 sha256sum codex-tui-v0.1.0-source.tar.gz > SHA256SUMS
 sha256sum -c SHA256SUMS
+sed -e '/^## Publication/,$d' -e '1d' \
+  -e "s|(ARCHITECTURE.md)|(https://github.com/$repo/blob/v0.1.0/docs/ARCHITECTURE.md)|" \
+  -e "s|(VERIFICATION.md)|(https://github.com/$repo/blob/v0.1.0/docs/VERIFICATION.md)|" \
+  docs/RELEASE.md > release-notes.md
 gh release create v0.1.0 codex-tui-v0.1.0-source.tar.gz SHA256SUMS \
-  --repo "$repo" --verify-tag --draft --prerelease --title 'v0.1.0' --notes-file docs/RELEASE.md
+  --repo "$repo" --verify-tag --draft --prerelease --title 'v0.1.0' --notes-file release-notes.md
 ```
 
 Review the draft and request explicit approval for both the visibility change and release publication. After approval, change visibility under the repository's GitHub settings and publish the prerelease.
