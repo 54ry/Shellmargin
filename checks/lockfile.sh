@@ -11,14 +11,16 @@ state_dir="$fixture/state"
 log_file="$fixture/log"
 mkdir -p -- "$project/lockfiles" "$worktree/codex-rs/src" "$stage"
 
-die() { printf '%s\n' "$*" >&2; exit 1; }
 upstream_git() { git -c core.hooksPath=/dev/null "$@"; }
 cargo_run() {
     shift
     # The fixture has no remote dependencies and never uses the network.
     (cd -- "$worktree/codex-rs" && CARGO_HOME="$fixture/cargo" CARGO_NET_OFFLINE=true cargo "$@")
 }
+export CODEX_TUI_DATA_DIR="$state_dir"
+source "$project_source/bin/common"
 source "$project_source/bin/lockfile"
+open_state
 
 cat > "$worktree/codex-rs/Cargo.toml" <<'TOML'
 [workspace]

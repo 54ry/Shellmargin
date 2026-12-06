@@ -1,16 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 launcher=$(readlink -f -- "${BASH_SOURCE[0]}")
-source "${launcher%/*}/common"
+bin_dir=${launcher%/*}
+source "$bin_dir/common"
 
 read_selection
-if [[ $current != stock ]] && candidate_complete "$state_dir/releases/$current"; then
-    read_latest
-    if [[ -n $latest ]] && ! older_than "${current%%_*}" "$latest"; then
+if [[ $current != stock ]]; then
+    if candidate_verified "$state_dir/releases/$current"; then
         exec "$state_dir/releases/$current/codex" "$@"
     fi
-    if [[ -n $latest && -t 2 ]]; then
-        printf 'Codex %s is available upstream. Launching mise Codex. Run codex-update for details.\n' "$latest" >&2
-    fi
+    printf '%s\n' 'The selected Codex TUI build failed its integrity check. Trying stock Codex. Run codex-update --rollback to recover.' >&2
+elif (( selection_invalid )); then
+    printf '%s\n' 'The Codex TUI selection is invalid. Trying stock Codex.' >&2
 fi
 exec_stock "$@"

@@ -1,87 +1,101 @@
 #!/bin/bash
 set -euo pipefail
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-fixture=$(mktemp -d /tmp/codex-tui-launchers.XXXXXXXX)
+fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
-export CODEX_TUI_DATA_DIR="$fixture/data"
-state="$CODEX_TUI_DATA_DIR"
-patch_hash=$(printf '%064d' 1)
+export HOME="$fixture/home" XDG_DATA_HOME="$fixture/share" MISE_DATA_DIR="$fixture/mise"
+export CODEX_TUI_DATA_DIR="$fixture/share/codex-tui"
+unset CODEX_TUI_STOCK CODEX_TUI_STOCK_RUNNING
+state=$CODEX_TUI_DATA_DIR
+mkdir -p -- "$HOME" "$fixture/official" "$fixture/net"
+cat > "$fixture/official/codex" <<'STUB'
+#!/bin/bash
+printf 'stock'
+printf ' <%s>' "$@"
+printf '\n'
+STUB
+chmod +x "$fixture/official/codex"
+export PATH="$HOME/.local/bin:$fixture/official:$PATH"
+"$project/install.sh"
+[[ $(codex-tui 'arg with spaces' '') == 'stock <arg with spaces> <>' ]]
+[[ $(codex-stock test) == 'stock <test>' ]]
+
 commit=$(printf '%040d' 1)
-id="0.174.0_${commit}_${patch_hash}"
-candidate="$state/releases/$id"
-
-"$project/bin/codex-stock" exec --help > "$fixture/stock"
-"$project/bin/codex" exec --help > "$fixture/launcher"
-cmp "$fixture/stock" "$fixture/launcher"
-
-mkdir -p -- "$candidate" "$fixture/path"
+patch_hash=$(printf '%064d' 1)
+old="0.174.0_${commit}_${patch_hash}"
+new="0.175.0_${commit}_${patch_hash}"
+candidate="$state/releases/$old"
+mkdir -p -- "$candidate"
 cat > "$candidate/codex" <<'STUB'
 #!/bin/bash
-read -r from_stdin
-printf '%s\n' "$PWD" "$LAUNCH_FIXTURE_ENV" "$from_stdin" "$#"
+read -r input
+printf '%s\n' "$PWD" "$LAUNCH_FIXTURE_ENV" "$input" "$#"
 printf '<%s>\n' "$@"
 exit 23
 STUB
 chmod +x "$candidate/codex"
-digest=$(sha256sum -- "$candidate/codex" | cut -d ' ' -f 1)
+digest=$(sha256sum < "$candidate/codex")
+digest=${digest%% *}
 printf 'result=passed\nbinary_sha256=%s\n' "$digest" > "$candidate/verified"
 for helper in codex-exec-server codex-code-mode-host; do
     cp -- "$candidate/codex" "$candidate/$helper"
     printf 'helper_sha256_%s=%s\n' "$helper" "$digest" >> "$candidate/verified"
 done
-printf '%s stock\n' "$id" > "$state/selection"
-printf '0.174.0\n' > "$state/latest-stable"
+cp -R -- "$candidate" "$state/releases/$new"
+codex-update --activate "$old"
 
 export LAUNCH_FIXTURE_ENV='caller environment'
 cd "$fixture"
 result=0
-printf 'caller input\n' | "$project/bin/codex" 'arg with spaces' '--literal' '' > "$fixture/launcher" || result=$?
+printf 'input\n' | codex-tui 'arg with spaces' '--literal' '' > "$fixture/result" || result=$?
 [[ $result == 23 ]]
-printf '%s\n' "$fixture" "$LAUNCH_FIXTURE_ENV" 'caller input' 3 '<arg with spaces>' '<--literal>' '<>' \
-    > "$fixture/expected"
-cmp "$fixture/expected" "$fixture/launcher"
+printf '%s\n' "$fixture" "$LAUNCH_FIXTURE_ENV" input 3 '<arg with spaces>' '<--literal>' '<>' > "$fixture/expected"
+cmp "$fixture/expected" "$fixture/result"
 
-cat > "$fixture/path/curl" <<'STUB'
+# Release discovery is network-only and never disables an offline build.
+cat > "$fixture/net/curl" <<'STUB'
 #!/bin/bash
-printf '%s\n' '{"draft":false,"prerelease":false,"tag_name":"rust-v0.175.0"}'
+[[ ${FAIL_NETWORK:-0} == 0 ]] || exit 7
+printf '%s\n' '{"draft":false,"prerelease":false,"tag_name":"rust-v0.176.0"}'
 STUB
-chmod +x "$fixture/path/curl"
-cat > "$fixture/path/current-release" <<'STUB'
-#!/bin/bash
-printf '%s\n' '{"draft":false,"prerelease":false,"tag_name":"rust-v0.174.0"}'
-STUB
-chmod +x "$fixture/path/current-release"
-# Preserve the planted candidate's verification record and exercise checksum rejection.
-cp -- "$fixture/path/curl" "$fixture/next-release"
-cp -- "$fixture/path/current-release" "$fixture/path/curl"
-mv -- "$candidate/codex-exec-server" "$fixture/exec-server"
-"$project/bin/codex" exec --help > "$fixture/launcher"
-cmp "$fixture/stock" "$fixture/launcher"
-cp -- "$fixture/exec-server" "$candidate/codex-exec-server"
-printf '\n# Changed helper.\n' >> "$candidate/codex-exec-server"
-if PATH="$fixture/path:$PATH" "$project/bin/codex-update" --activate "$id" 2>"$fixture/activation-error"; then
-    printf 'A changed runtime helper was accepted.\n' >&2
+chmod +x "$fixture/net/curl"
+PATH="$fixture/net:$PATH" codex-update --check
+[[ $(< "$state/latest-stable") == 0.176.0 ]]
+if FAIL_NETWORK=1 PATH="$fixture/net:$PATH" codex-update --check; then
     exit 1
 fi
-rg -Fxq 'The runtime helper codex-exec-server no longer matches the verified build.' "$fixture/activation-error"
-mv -f -- "$fixture/exec-server" "$candidate/codex-exec-server"
-printf '\n# Content changed after verification.\n' >> "$candidate/codex"
-if PATH="$fixture/path:$PATH" "$project/bin/codex-update" --activate "$id" 2>"$fixture/activation-error"; then
-    printf '%s\n' 'A changed candidate was accepted.' >&2
+codex-update --activate "$new"
+[[ $(< "$state/selection") == "$new $old" ]]
+codex-update --rollback
+[[ $(< "$state/selection") == "$old $new" ]]
+
+fallback() {
+    [[ $(codex-tui recover 2>"$fixture/warning") == 'stock <recover>' ]]
+    [[ -s $fixture/warning ]]
+}
+mv -- "$candidate/codex-exec-server" "$fixture/helper"
+fallback
+ln -s -- "$fixture/helper" "$candidate/codex-exec-server"
+fallback
+rm -- "$candidate/codex-exec-server"
+cp -- "$fixture/helper" "$candidate/codex-exec-server"
+printf '\n# changed\n' >> "$candidate/codex-exec-server"
+fallback
+mv -f -- "$fixture/helper" "$candidate/codex-exec-server"
+printf 'result=passed\n' >> "$candidate/verified"
+fallback
+cp -- "$state/releases/$new/verified" "$candidate/verified"
+printf '\n# changed\n' >> "$candidate/codex"
+fallback
+if codex-update --activate "$old"; then
     exit 1
 fi
-rg -Fxq 'The candidate binary no longer matches the verified build.' "$fixture/activation-error"
-cp -- "$fixture/next-release" "$fixture/path/curl"
-# The fixture never sends requests to GitHub or interacts with a desktop notification daemon.
-ln -s -- /usr/bin/true "$fixture/path/notify-send"
-PATH="$fixture/path:$PATH" "$project/bin/codex-update" --check
-[[ $(< "$state/latest-stable") == 0.175.0 ]]
-"$project/bin/codex" exec --help > "$fixture/launcher"
-cmp "$fixture/stock" "$fixture/launcher"
-if PATH="$fixture/path:$PATH" "$project/bin/codex-update" --activate "$id"; then
-    printf '%s\n' 'An obsolete build was accepted.' >&2
-    exit 1
-fi
-"$project/bin/codex-update" --rollback
-[[ $(< "$state/selection") == "stock $id" ]]
-printf '%s\n' 'PASS launcher parity, argument and environment forwarding, release check, checksum rejection, stale-build fallback and rollback'
+[[ $(< "$state/selection") == "$old $new" ]]
+printf 'stock stock trailing\n' > "$state/selection"
+fallback
+codex-update --stock
+[[ $(< "$state/selection") == 'stock stock' ]]
+result=0
+CODEX_TUI_STOCK="$fixture/missing-codex" codex-stock 2>"$fixture/missing" || result=$?
+[[ $result == 127 ]]
+printf '%s\n' 'PASS stock fallback, argument and exit status forwarding, offline activation, newer upstream, rollback, corrupted artifacts and selection.'

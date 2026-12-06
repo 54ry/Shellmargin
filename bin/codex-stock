@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 launcher=$(readlink -f -- "${BASH_SOURCE[0]}")
-source "${launcher%/*}/common"
+bin_dir=${launcher%/*}
+source "$bin_dir/common"
 exec_stock "$@"

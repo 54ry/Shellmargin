@@ -1,10 +1,6 @@
 # Lockfile changes require a reviewed Git patch and two SHA-256 digests for the exact commit.
 lockfile_path=codex-rs/Cargo.lock
 
-file_digest() {
-    sha256sum -- "$1" | cut -d ' ' -f 1
-}
-
 verify_frozen_lockfile() {
     [[ $(file_digest "$worktree/$lockfile_path") == "$lockfile_digest" ]] \
         || die 'Cargo.lock no longer matches the frozen resolution.'
@@ -63,7 +59,7 @@ write_lockfile_review() {
         || die 'Cargo changed a tracked file outside the workspace lockfile.'
     lockfile_digest=$resolved
     check_locked_resolution
-    mkdir -p -- "$state_dir/lock-reviews"
+    state_subdir lock-reviews
     review=$(mktemp -d "$state_dir/lock-reviews/$commit.XXXXXXXX")
     upstream_git -C "$worktree" diff --no-ext-diff -- "$lockfile_path" > "$review/$commit.patch"
     printf '%s\n' "$base" "$resolved" > "$review/$commit.sha256"

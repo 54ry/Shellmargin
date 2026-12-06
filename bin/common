@@ -1,29 +1,125 @@
-# Shared by the launchers and updater. This file is sourced.
-state_dir=${CODEX_TUI_DATA_DIR:-${XDG_DATA_HOME:-"$HOME/.local/share"}/codex-tui}
-mise_installs=${MISE_DATA_DIR:-${XDG_DATA_HOME:-"$HOME/.local/share"}/mise}/installs/codex
-stock_command="$mise_installs/global/bin/codex"
-if [[ ! -x $stock_command ]]; then
-    stock_command="$mise_installs/latest/bin/codex"
-fi
+# Shared by the launchers, installer and updater.
+# shellcheck shell=bash
+
+data_parent=${XDG_DATA_HOME:-"$HOME/.local/share"}
+state_dir=${CODEX_TUI_DATA_DIR:-"$data_parent/codex-tui"}
 release_id_pattern='^[0-9]+\.[0-9]+\.[0-9]+_[0-9a-f]{40}_[0-9a-f]{64}$'
 version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
 runtime_helpers=(codex-exec-server codex-code-mode-host)
 
-candidate_complete() {
-    local directory=$1 helper
-    [[ -f "$directory/codex" && -x "$directory/codex" && -f "$directory/verified" ]] || return 1
-    for helper in "${runtime_helpers[@]}"; do
-        [[ -f "$directory/$helper" && -x "$directory/$helper" && ! -L "$directory/$helper" ]] || return 1
+die() { printf '%s\n' "$*" >&2; exit 1; }
+
+require_commands() {
+    local command_name
+    for command_name; do
+        command -v -- "$command_name" >/dev/null || die "Required command is missing: $command_name."
     done
 }
 
-read_selection() {
-    current=stock previous=stock
-    if [[ -f "$state_dir/selection" ]]; then
-        read -r current previous < "$state_dir/selection" || :
-        [[ $current == stock || $current =~ $release_id_pattern ]] || current=stock
-        [[ $previous == stock || $previous =~ $release_id_pattern ]] || previous=stock
+regular_file() { [[ -f $1 && ! -L $1 ]]; }
+
+owned_directory() {
+    [[ -d $1 && ! -L $1 && -O $1 && -z $(find "$1" -maxdepth 0 -perm /022 -print) ]]
+}
+
+lock_state() {
+    # Lock the parent directory so uninstall can remove state without dropping the lock.
+    local parent=${state_dir%/*}
+    [[ $state_dir == /* && -n $parent && ${state_dir##*/} != . && ${state_dir##*/} != .. && $state_dir != */ ]] ||
+        die 'Use an absolute path to a dedicated Codex TUI state directory.'
+    mkdir -p -- "$parent"
+    owned_directory "$parent" || die "Unsafe state parent directory: $parent."
+    exec {state_lock}<"$parent"
+    flock -n "$state_lock" || die 'A Codex TUI install, update or uninstall is already in progress.'
+}
+
+managed_state() {
+    owned_directory "$state_dir" || return 1
+    if [[ -e $state_dir/.codex-tui || -L $state_dir/.codex-tui ]]; then
+        regular_file "$state_dir/.codex-tui" && [[ $(<"$state_dir/.codex-tui") == codex-tui-v1 ]]
+    else
+        # The legacy updater always created this file in its default directory.
+        [[ $state_dir == "$data_parent/codex-tui" ]] && regular_file "$state_dir/update.lock"
     fi
+}
+
+open_state() {
+    if [[ ! -e $state_dir && ! -L $state_dir ]]; then
+        mkdir -m 0700 -- "$state_dir"
+    fi
+    owned_directory "$state_dir" || die "Unsafe Codex TUI state directory: $state_dir."
+    if managed_state; then
+        return
+    fi
+    [[ -z $(find "$state_dir" -mindepth 1 -maxdepth 1 -print -quit) ]] ||
+        die "State directory is already in use: $state_dir."
+    write_state .codex-tui codex-tui-v1
+}
+
+state_subdir() {
+    local directory="$state_dir/$1"
+    if [[ ! -e $directory && ! -L $directory ]]; then
+        mkdir -m 0700 -- "$directory"
+    fi
+    owned_directory "$directory" || die "Unsafe Codex TUI directory: $directory."
+}
+
+write_state() {
+    local name=$1 value=$2 temp
+    temp=$(mktemp -- "$state_dir/.${name}.XXXXXXXX")
+    printf '%s\n' "$value" > "$temp"
+    mv -fT -- "$temp" "$state_dir/$name"
+}
+
+read_selection() {
+    local selected prior
+    selection_invalid=0
+    current=stock previous=stock
+    if [[ -e $state_dir/selection || -L $state_dir/selection ]]; then
+        if owned_directory "$state_dir" && regular_file "$state_dir/selection" &&
+            [[ $(stat -c %s -- "$state_dir/selection") -le 240 ]] &&
+            [[ $(<"$state_dir/selection") =~ ^([^[:space:]]+)\ ([^[:space:]]+)$ ]]; then
+            selected=${BASH_REMATCH[1]} prior=${BASH_REMATCH[2]}
+            if [[ $selected == stock || $selected =~ $release_id_pattern ]] &&
+                [[ $prior == stock || $prior =~ $release_id_pattern ]]; then
+                current=$selected previous=$prior
+                return
+            fi
+        fi
+        selection_invalid=1
+    fi
+}
+
+file_digest() {
+    local hash
+    hash=$(sha256sum < "$1") || return
+    printf '%s\n' "${hash%% *}"
+}
+
+candidate_verified() {
+    local directory=$1 expected file index
+    local -a digests files=(codex "${runtime_helpers[@]}")
+    owned_directory "${directory%/*}" && owned_directory "$directory" &&
+        regular_file "$directory/verified" && [[ $(stat -c %s -- "$directory/verified") -le 4194304 ]] || return 1
+    # Accept the original staging log as well as the short verification record.
+    expected=$(awk -F= '
+        $1 == "result" {result++; passed = ($2 == "passed" && NF == 2)}
+        $1 == "binary_sha256" {count[$1]++; binary = $2; if (NF != 2) exit 1}
+        $1 == "helper_sha256_codex-exec-server" {count[$1]++; exec_server = $2; if (NF != 2) exit 1}
+        $1 == "helper_sha256_codex-code-mode-host" {count[$1]++; code_host = $2; if (NF != 2) exit 1}
+        END {
+            if (result != 1 || !passed || count["binary_sha256"] != 1 ||
+                count["helper_sha256_codex-exec-server"] != 1 ||
+                count["helper_sha256_codex-code-mode-host"] != 1) exit 1
+            print binary "\n" exec_server "\n" code_host
+        }
+    ' "$directory/verified") || return 1
+    mapfile -t digests <<< "$expected"
+    for index in "${!files[@]}"; do
+        file="$directory/${files[index]}"
+        [[ ${digests[index]} =~ ^[0-9a-f]{64}$ ]] && regular_file "$file" && [[ -x $file ]] &&
+            [[ $(file_digest "$file") == "${digests[index]}" ]] || return 1
+    done
 }
 
 older_than() {
@@ -32,16 +128,46 @@ older_than() {
 
 read_latest() {
     latest=
-    if [[ -f "$state_dir/latest-stable" ]]; then
+    if regular_file "$state_dir/latest-stable" && [[ $(stat -c %s -- "$state_dir/latest-stable") -le 32 ]]; then
         read -r latest < "$state_dir/latest-stable" || :
         [[ $latest =~ $version_pattern ]] || latest=
     fi
 }
 
+find_stock() {
+    local path real candidate
+    local mise_installs=${MISE_DATA_DIR:-"$data_parent/mise"}/installs/codex
+    local -a choices=()
+    stock_command=
+    if [[ -n ${CODEX_TUI_STOCK:-} ]]; then
+        choices=("$CODEX_TUI_STOCK")
+    else
+        mapfile -t choices < <(type -aP codex || :)
+        choices=("$mise_installs/global/bin/codex" "$mise_installs/latest/bin/codex" "${choices[@]}")
+    fi
+    for path in "${choices[@]}"; do
+        [[ $path == /* && -x $path && -f $path ]] || continue
+        real=$(readlink -f -- "$path") || continue
+        [[ $real != "$bin_dir/codex" && $real != "$bin_dir/codex-stock" ]] || continue
+        if [[ $real == "$state_dir/"* ]]; then
+            continue
+        fi
+        # Skip launchers from another checkout of this project.
+        candidate=${real%/*}
+        if [[ ${real##*/} == codex && -f $candidate/common && -f $candidate/codex-stock && -f $candidate/upstream ]]; then
+            continue
+        fi
+        stock_command=$path
+        return
+    done
+    return 1
+}
+
 exec_stock() {
-    if [[ ! -x $stock_command ]]; then
-        printf '%s\n' "The mise Codex binary is missing at $stock_command." >&2
+    if [[ ${CODEX_TUI_STOCK_RUNNING:-} == 1 ]] || ! find_stock; then
+        printf '%s\n' 'Stock Codex is unavailable. Install official Codex or set CODEX_TUI_STOCK to its absolute executable path.' >&2
         exit 127
     fi
+    export CODEX_TUI_STOCK_RUNNING=1
     exec "$stock_command" "$@"
 }
