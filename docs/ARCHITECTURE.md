@@ -1,46 +1,31 @@
-# Implementation and setup
+# Install and maintain the compact TUI
 
-Claude-Style-Codex applies four Git patches to OpenAI Codex `rust-v0.174.0` at `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`. The patches enable the compact profile through `CODEX_TUI_COMPACT=1`.
+## Install
 
-| Patch | What it changes |
-| --- | --- |
-| 0001 | Composer, submitted prompt styling and compact-profile switch |
-| 0002 | Startup header, assistant messages and activity indicator |
-| 0003 | Confirmed permission mode in the default status line |
-| 0004 | Three-row header, live composer effort, prompt glyphs and compact startup |
+The experimental source distribution targets Linux x86-64 with glibc. Required tools are Bash, GNU coreutils and findutils, util-linux (`flock`), Git, curl, jq, ripgrep, rustup, a C and C++ toolchain, Clang and libclang, CMake, pkg-config, Make, Perl, protoc and binutils. Install OpenSSL development headers and a working system Bubblewrap with unprivileged user namespaces. Install these through your distribution's package manager. Allow roughly 70 GiB of disk space for a full build and test run. The ordinary build skips the maintainer's Rust test suites and needs less space. Cold build size and timing on other distributions are unverified.
 
-The nine changed files are listed in [patches/paths](../patches/paths). The TUI reads the existing session, reasoning and permission state. Ratatui cells use the terminal background, so the terminal controls opacity. Tool calls, approvals, transcript scrolling, auth and session storage use upstream Codex.
+Review a trusted project checkout and run `./install.sh`. It makes links in `~/.local/bin` and preserves any existing `codex` entry. The checkout must stay at its installed location. If the directory is absent from your `PATH`, use the full paths shown in the README or add it yourself. Run `codex-update` to build and select the reviewed source, then `codex-tui` to launch it.
 
-## Installation and rollback
+Official Codex can be installed separately by any method that puts its executable on `PATH`. The stock launcher honors the legacy direct mise location, skips this project's launchers, and otherwise searches `PATH`. Set `CODEX_TUI_STOCK` to an absolute path if a version-manager or account wrapper obscures the desired executable. Select a matching version of stock Codex before using it on the same sessions if configuration compatibility matters. The installer and updater leave Codex authentication and session files alone.
 
-Install the matching stable Codex through mise. You also need `rustup`, `git`, `curl`, `jq`, `rg`, `flock` and `gh` for release attestations. The 0.174.0 build and test cache used about 66 GiB. Allow roughly 70 GiB of disk space. Get the repository and stage the build.
+## Update, recover and uninstall
 
 ```bash
-git clone https://github.com/54ry/Claude-Style-Codex.git
-cd Claude-Style-Codex
-./install.sh
-codex-update --stage
+codex-update --check
+git pull --ff-only
+codex-update
+codex-update --rollback
+codex-update --stock
 ```
 
-The updater prints the candidate's build ID and binary path. Open that binary directly and review startup, a tool call, an approval prompt and resize. When ready, select the printed ID and enable the Bash launcher.
+`--check` reports the newest stable upstream release and the version reviewed for this checkout. A new upstream release does not change the selection. Review project changes before running the updater from a newer checkout. The updater stages the CLI and both version-matched helpers, checks the executables in a clean home, then selects them atomically. Failed or interrupted builds leave the prior selection in place. Rollback checks the previous bundle and falls back to stock if it cannot use that bundle. Both commands work offline. An invalid selection or bundle also triggers stock at launch and prints a reason. If stock is missing, the launcher exits with code 127.
 
-```bash
-codex-update --activate BUILD_ID
-./install.sh --bash
-```
+Run `./install.sh --uninstall` from the original checkout after closing compact sessions. It removes the checkout's command links and project build data, including the cache. It also removes the original installer's exact Bash function if present. Review a modified legacy function manually before uninstalling. The checkout, official Codex, and Codex account and session data remain available. Start a new shell after removing legacy Bash integration.
 
-Open a new Bash shell, then run `type -a codex` and `codex --version`. The installer adds links under `~/.local/bin` and stops if unrelated commands already exist there. The Bash function gives the launcher priority over mise's wrapper. `codex-stock` always runs the official installation. `codex-update --rollback` restores the previous eligible build or mise, and `codex-update --stock` selects mise immediately.
+## How it works
 
-For updates, install the current stable release through mise first and run `codex-update`. The updater can promote automatically once a build has been manually activated, provided the patch digest is unchanged and the lockfile conditions still match. `codex-update --check` only records the latest stable version. The optional `codex-tui-check.timer` is shipped disabled.
+Four functional patches change the nine Rust files in [patches/paths](../patches/paths). The last patch marks the modified files for Apache-2.0 attribution. The compact profile is compiled with `CODEX_TUI_COMPACT=1`. Ratatui draws the header and composer, preserving terminal background cells. The header shows session-start metadata, the composer shows current reasoning effort, and the default footer reads confirmed permission mode. Narrow terminals can truncate some header metadata. The patch scope leaves upstream auth, tools, sandboxing, approval transport and session storage in upstream code.
 
-## Verification pipeline
+`bin/upstream` pins the reviewed commit. `bin/codex-update` checks Git identity, Rust, the lockfile and upstream V8 asset digests, and reuses per-user Cargo and V8 caches. `--verify` runs upstream TUI, CLI and Linux sandbox tests, then the compact snapshots and the locked release build. It needs disk-backed test storage under `/var/tmp` or the directory named by `CODEX_TUI_TEST_TMPDIR`. `--stage` builds without selecting, and `--activate BUILD_ID` is a manual recovery and testing option. Logs are under the project state directory, by default `~/.local/share/codex-tui/logs`. [Lockfile review](LOCKFILE-REVIEW.md)
 
-The updater checks the tag, fetched commit and release provenance. The initial version also has a hard-coded commit pin. Registry dependencies stay locked, and V8 binaries are checked against checksums in the pinned source tree. [Lockfile review](LOCKFILE-REVIEW.md)
-
-The test worktree uses the upstream lockfile and workspace version `0.0.0`, as in upstream CI. The updater runs stock TUI, CLI and Linux sandbox tests before applying the four patches and running compact snapshots. It uses an 8 MiB test stack and reruns individual shared-process failures in isolation. The CLI tests copy a large debug executable, so their `TMPDIR` is disk-backed under `/var/tmp`. Linux sandbox fixtures use a separate directory under `/tmp` to match upstream's writable roots.
-
-The release worktree uses the published version and reviewed lockfile. Stock and compact builds must report the same version and match `exec`, `resume`, `mcp` and `plugin` help. Patch scope, modes and whitespace are checked. The final bundle includes the unchanged `codex-exec-server` and `codex-code-mode-host` binaries from the matching mise installation. Activation checks all three SHA-256 digests.
-
-The build ID binds the source commit, patch series, lockfile and pipeline digests. Candidates and logs live under `~/.local/share/codex-tui`. Selection is atomic and stores the previous build. The launcher falls back to mise when a candidate is incomplete or older than a recorded upstream release. The launcher performs no network requests.
-
-`checks/visual.sh BINARY OUTPUT_DIR --conversation` uses a disposable project, an isolated mount with native keyring auth, an embedded app server, and a private tmux pane. Prompts are passed as launch arguments. The only automated keystroke denies the approval prompt in the verified test pane. [Verification record](VERIFICATION.md)
+The scheduled compatibility workflow tries the patch series against the latest stable tag. Updating the commit pin, reviewing dependency changes and passing the full build and runtime checks are maintainer decisions. [Verification record](VERIFICATION.md)

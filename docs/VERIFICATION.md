@@ -1,31 +1,24 @@
 # Verification record
 
-Verified on 2026-12-06 using Arch Linux x86-64, Ghostty, mise Codex 0.174.0 and the upstream Rust 1.99.1 toolchain. Upstream tag `rust-v0.174.0` resolves to `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`.
+## Existing Codex 0.174.0 build
 
-## Release staging
+The original build passed on Arch Linux x86-64 with upstream Rust 1.99.1 at commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`. It remains the local recovery build.
 
-`[local update log]` ended with exit 1 after the stock TUI and CLI passed. The Linux sandbox suite expected its fixtures to sit under `/tmp`. The CLI suite still needs a disk-backed temp directory for large binaries.
+- Upstream TUI, CLI and Linux sandbox suites passed in the staging run, including isolated retries. That run compared stock and compact version output and help for `exec`, `resume`, `mcp` and `plugin`.
+- The two compact snapshots passed. The stock and compact binaries were built from the same source. Both runtime helpers were present and hashed in the corrected bundle.
+- In a disposable authenticated session the compact build used the existing keyring, edited a file, ran a check and resumed the saved conversation. It displayed the native write approval prompt, and denial left no file. The README screenshots are from the 0.174.0 sessions.
 
-The corrected run, `[local update log]`, finished with `result=passed`.
+## v0.1.0 candidate checks
 
-- The stock TUI had 6,492 passing tests and seven passing isolated retries. The full stock CLI passed after 17 isolated retries. The sandbox suite had 183 unit and 76 integration tests pass with three upstream tests ignored.
-- The two compact snapshots passed, including narrow composer layout and transparent cells.
-- Both locked release builds passed. Version and help for `exec`, `resume`, `mcp` and `plugin` matched. The patch scope check confirmed nine TUI files with no added files or mode changes.
+- The reviewed lockfile and all five patches apply at the pinned commit. Only the nine allowlisted Rust files change. Each carries a modification notice.
+- Isolated shell tests passed for installation, conflicts, concurrent install and update, failed update checks, corrupt bundles and selection, command forwarding, rollback and uninstall. A separate installer smoke used the existing real compact bundle in a disposable home. The Arch-packaged stock CLI reported the matching version.
+- Stock and compact builds rendered in a clean, offline PTY at 60×20, 100×30 and 160×45. A pasted Unicode multiline draft repainted after resizing from 160×45 to 60×20. Cached compact tests covered attachments, Unicode paste, warning visibility, paged transcripts, resize and reflow, approval overlays and confirmed permission mode.
+- A separate group of 46 inherited sandbox tests passed with a private `/tmp`. The new tmux capture harness could not run in this execution environment because its private socket bind was denied. The PTY check ran separately.
+- The revised source pipeline resolved the reviewed lockfile and validated the V8 inputs with an isolated home and copied dependency cache. The release compile stopped when DNS prevented Cargo from fetching a missing registry dependency. A fresh build of the CLI and both helpers and a hosted full-verification run are pending.
+- Upstream 0.173.0 rejects the first composer patch. A real install and upgrade across two compatible upstream versions remains unverified.
 
-## Runtime smoke test
+The current patch scope preserves the upstream implementations of MCP, skills, plugins, hooks, subagents, auth and session storage. Fresh live tests of each feature, extended interactive transcript scrolling and additional platforms remain unverified.
 
-The first smoke test found missing helper executables in the staged directory. The bundle now includes byte-for-byte copies of `codex-exec-server` and `codex-code-mode-host` from the matching mise 0.174.0 release. The original CLI binary was reused. The local verification record contains all three SHA-256 digests.
+## Privacy review
 
-The corrected bundle signed in through the existing keyring. In a disposable repository it edited a Python file, ran a check, resumed the saved conversation and displayed Codex's own approval prompt. Denying the write left no file. The launcher selected the actual candidate and rolled back to mise in disposable launcher state. Shell checks also covered rejection of changed binaries and helpers, incomplete bundles and the stale-release fallback.
-
-The [README screenshots](../assets/screenshots/) show 0.174.0 in Ghostty with the same window size and font. They show the native UI and live demo sessions. Subscription details were masked in the captured pixels.
-
-Build ID:
-
-```text
-0.174.0_2d42293d1d32079068f1e4ed8aa70fdbf146ec01_806f3c9ce907b2093567dc7eabb5991b9ffb077cc35b2b24b6c789f9938ecdae
-```
-
-## Pending
-
-Permanent Bash activation is awaiting approval. Clean-machine installation and uninstall, a real upgrade across upstream versions, and wider platform coverage remain untested. The debug preview remains available for development.
+Reviewed nine original commits, 75 unique blobs, four screenshots and 14 available Actions job logs across seven runs. The logs and screenshots had no identified sensitive matches. Those runs listed no artifacts. No credentials were found in the reviewed scope. The original history contains four text captures with subscription details and six commit identities with a personal email. The current tree removes all eight text captures. Historical copies and author metadata still need an owner decision before public visibility. GitHub exposed only the private repository's main branch at review time. The connector could not enumerate remote tags or earlier job attempts.

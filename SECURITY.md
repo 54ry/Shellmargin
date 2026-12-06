@@ -1,20 +1,9 @@
 # Security policy
 
-## Scope
+Report problems in the compact TUI patches, installer or updater through this repository's private vulnerability reporting. Report upstream behavior to OpenAI. [Upstream security policy](https://github.com/openai/codex/security)
 
-Claude-Style-Codex changes only how the Codex terminal UI renders. Security-relevant behaviour (authentication, sandboxing, approvals, tool execution, network access) is upstream OpenAI Codex code and must stay unmodified.
+The Rust changes are confined to the presentation files listed in `patches/paths`. Authentication, approvals, sandboxing, tools and session storage are upstream behavior. The installer and updater run as the current user. Build scripts and compilers also run with that user's access. Build only from a trusted checkout and use a clean machine or disposable runner when reviewing new dependencies.
 
-Report vulnerabilities in upstream Codex to OpenAI as described in the [upstream security policy](https://github.com/openai/codex/security). Report problems in this repository's patches, launchers or updater privately through GitHub's "Report a vulnerability" on this repository. Do not open a public issue.
+The default updater builds the exact pinned Git commit from OpenAI's repository. That pin identifies source content. GitHub-reported signature status, a cryptographically verified release attestation and a SHA-256 checksum are distinct evidence. Rust and Cargo resolution are pinned, lockfile changes are reviewed per commit, and V8 assets must match digests in the pinned source.
 
-## Guarantees the tooling enforces
-
-- Patches may touch only the allowlisted files in `patches/paths`; the updater rejects any other path, mode change, added or deleted file.
-- Source is the exact upstream release commit, checked against GitHub tag/commit data and release attestations or verified signatures.
-- Builds use `--locked` dependencies. Lockfile changes require a committed patch plus before/after SHA-256 digests.
-- Prebuilt V8 artifacts must match the checksum files in the verified upstream tree.
-- Activation checks the bundled CLI and helper SHA-256 digests. The launcher falls back to mise for an incomplete bundle or one older than the latest recorded stable release.
-- No credentials are read, copied or proxied. No network access or compilation happens at launch.
-
-## Out of scope / not allowed in contributions
-
-Weakening sandbox or approval defaults, hiding security warnings, telemetry, alternative model providers or agent harnesses, unpinned downloads, and any change outside the TUI presentation layer.
+The launcher verifies the CLI and both helper files against the local staging record before executing. This detects missing files and accidental modification. A user or process able to replace both a binary and its record can defeat this check. The launcher uses local state and makes no network requests. The application's own network activity follows upstream configuration.

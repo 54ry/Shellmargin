@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased (2026-12-06)
+## v0.1.0 candidate
+
+- Install alongside official Codex with a separate `codex-tui` command and clean uninstall.
+- Use a reviewed source pin, build the two matching helpers, and verify the complete bundle before launch.
+- Check upstream independently of selection. Roll back offline to the previous verified build or stock Codex.
+- Run lightweight scheduled compatibility checks and a separate full source release verification workflow.
+
+## Before v0.1.0 (2026-12-06)
 
 ### Changed
 - Renamed the project and GitHub repository to Claude-Style-Codex.
