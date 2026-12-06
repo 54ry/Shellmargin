@@ -12,21 +12,30 @@ api_root=https://api.github.com/repos/openai/codex
 initial_version=0.174.0
 initial_commit=2d42293d1d32079068f1e4ed8aa70fdbf146ec01
 repo="$state_dir/upstream.git"
+compact_snapshots=(compact_profile_session_header compact_profile_composer_frame)
 stage=
 worktree=
+test_worktree=
 incoming=
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
+# --no-pager and GIT_PAGER=cat: env -i leaves TERM unset, so any git command
+# writing to a terminal would otherwise start less ("terminal is not fully functional").
 upstream_git() {
-    env -i HOME="$HOME" PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 \
-        GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 git -c core.hooksPath=/dev/null -c protocol.ext.allow=never "$@"
+    env -i HOME="$HOME" PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_PAGER=cat PAGER=cat \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 git --no-pager -c core.hooksPath=/dev/null \
+        -c protocol.ext.allow=never "$@"
 }
 
 cleanup() {
     local result=$?
+    if [[ -n $test_worktree ]]; then
+        upstream_git -C "$repo" worktree remove --force "$test_worktree" >/dev/null 2>&1 || :
+    fi
     if [[ -n $worktree ]]; then
-        upstream_git -C "$repo" worktree remove --force "$worktree" >/dev/null 2>&1 || :
+        upstream_git -C "$repo" worktree remove --force "${release_worktree:-$worktree}" >/dev/null 2>&1 || :
+        upstream_git -C "$repo" worktree prune >/dev/null 2>&1 || :
     fi
     if [[ -n $stage ]]; then
         rm -rf -- "$stage"
@@ -145,6 +154,7 @@ check_scope() {
             codex-rs/tui/src/bottom_pane/chat_composer.rs|\
             codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs|\
             codex-rs/tui/src/chatwidget/status_surfaces.rs|\
+            codex-rs/tui/src/empty_state_animation.rs|\
             codex-rs/tui/src/history_cell/messages.rs|\
             codex-rs/tui/src/history_cell/session.rs|\
             codex-rs/tui/src/history_cell/session_transcript_tests.rs|\
@@ -167,13 +177,112 @@ cargo_run() {
         profile_env=(CODEX_TUI_COMPACT=1)
     fi
     printf 'Running %s cargo %s\n' "$profile" "$*" | tee -a "$log_file"
+    # RUST_MIN_STACK matches upstream CI and justfile (8 MiB); debug-build tests overflow
+    # the default 2 MiB test-thread stack. Incremental state is useless for fresh checkouts.
+    local status
     (
         cd "$worktree/codex-rs" || exit
         env -i HOME="$HOME" PATH=/usr/bin:/bin TERM=dumb \
             CARGO_HOME="$state_dir/cargo" CARGO_TARGET_DIR="$state_dir/target" \
+            CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS="$build_jobs" CARGO_TERM_PROGRESS_WHEN=never \
+            RUST_MIN_STACK=8388608 "${v8_env[@]}" \
             INSTA_UPDATE=no "${profile_env[@]}" "$rustup_binary" run "$toolchain" cargo "$@"
-    ) >> "$log_file" 2>&1 || return $?
+    ) < /dev/null 2>&1 | tee "$stage/cargo-last.out" >> "$log_file"
+    status=${PIPESTATUS[0]}
+    (( status == 0 )) || return "$status"
     printf 'PASS %s cargo %s\n' "$profile" "$*" >> "$log_file"
+}
+
+# Upstream CI runs tests through cargo-nextest (codex-rs/.config/nextest.toml): one
+# process per test and one retry. libtest shares a process, which trips insta's
+# duplicate-assertion check for tests that assert from runtime worker threads. Each
+# test that failed is therefore rerun once, alone in its own process; it must pass there.
+cargo_test() {
+    local profile=$1 name
+    shift
+    local -a failed
+    cargo_run "$profile" test "$@" && return 0
+    mapfile -t failed < <(sed -n '/^failures:$/,/^test result:/p' "$stage/cargo-last.out" |
+        sed -nE 's/^    ([A-Za-z0-9_:]+)$/\1/p' | LC_ALL=C sort -u)
+    (( ${#failed[@]} > 0 )) || die "cargo test $* failed before reporting test results."
+    (( ${#failed[@]} <= 25 )) || die "${#failed[@]} tests failed in cargo test $*; not treating that as isolation effects."
+    for name in "${failed[@]}"; do
+        cargo_run "$profile" test "$@" -- --exact "$name" \
+            || die "Test $name also failed when run alone."
+        printf 'ISOLATED-RETRY-PASS %s\n' "$name" >> "$log_file"
+    done
+    printf 'PASS %s cargo test %s (after %s isolated retries)\n' "$profile" "$*" "${#failed[@]}" >> "$log_file"
+}
+
+# Upstream tests target main, where the workspace version is 0.0.0 and the committed
+# Cargo.lock matches it; release tags only bump [workspace.package].version. Tests run in
+# that configuration in a second worktree. Release builds use the tag as published.
+setup_test_tree() {
+    local manifest header
+    test_worktree="$stage/test-source"
+    upstream_git -C "$repo" worktree add --detach -- "$test_worktree" "$commit" >> "$log_file" 2>&1
+    manifest="$test_worktree/codex-rs/Cargo.toml"
+    header=$(grep -n -x -F '[workspace.package]' "$manifest" | cut -d : -f 1)
+    [[ $header =~ ^[0-9]+$ && $(sed -n "$((header + 1))p" "$manifest") == "version = \"$version\"" &&
+       $(grep -c -x -F "version = \"$version\"" "$manifest") == 1 ]] \
+        || die 'The workspace version layout changed; review the test-tree preparation.'
+    sed -i "$((header + 1))s/.*/version = \"0.0.0\"/" "$manifest"
+    [[ $(upstream_git -C "$test_worktree" diff --numstat) == $'1\t1\tcodex-rs/Cargo.toml' ]] \
+        || die 'Test-tree preparation changed more than the workspace version.'
+    [[ $(file_digest "$test_worktree/$lockfile_path") == "$lockfile_base" ]] \
+        || die 'The test tree does not use the upstream Cargo.lock.'
+}
+
+build_jobs=${CODEX_TUI_BUILD_JOBS:-$(( $(nproc) > 4 ? $(nproc) - 2 : $(nproc) ))}
+[[ $build_jobs =~ ^[1-9][0-9]*$ ]] || die 'CODEX_TUI_BUILD_JOBS must be a positive integer.'
+v8_env=()
+
+# Mirrors upstream .github/actions/setup-rusty-v8: the release's own trusted
+# checksum files (third_party/v8) pin the manifest, the manifest pins the archive and
+# binding. Without this, the v8 build script downloads an unpinned archive at build time.
+setup_rusty_v8() {
+    local v8_version tag base target=x86_64-unknown-linux-gnu profile=ptrcomp_sandbox_release
+    local dir trusted_manifests trusted_assets archive binding manifest name expected actual
+    v8_version=$(awk '$0 == "name = \"v8\"" {getline; if ($1 == "version") {gsub(/"/, "", $3); print $3; exit}}' \
+        "$worktree/$lockfile_path")
+    if [[ -z $v8_version ]]; then
+        printf '%s\n' 'v8=not-in-lockfile' >> "$log_file"
+        return
+    fi
+    [[ $v8_version =~ $version_pattern ]] || die "Unexpected v8 crate version $v8_version."
+    [[ $(uname -m) == x86_64 ]] || die 'Prebuilt V8 pinning is only configured for x86_64 Linux.'
+    trusted_manifests="$worktree/third_party/v8/rusty_v8_${v8_version//./_}_release_manifests.sha256"
+    trusted_assets="$worktree/third_party/v8/rusty_v8_${v8_version//./_}.sha256"
+    [[ -f $trusted_manifests && ! -L $trusted_manifests && -f $trusted_assets && ! -L $trusted_assets ]] \
+        || die "The release no longer ships trusted rusty_v8 checksums for $v8_version. Review upstream setup-rusty-v8."
+    tag="rusty-v8-v$v8_version"
+    base="https://github.com/openai/codex/releases/download/$tag"
+    archive="librusty_v8_${profile}_${target}.a.gz"
+    binding="src_binding_${profile}_${target}.rs"
+    manifest="rusty_v8_${profile}_${target}.sha256"
+    dir="$state_dir/v8/$v8_version"
+    mkdir -p -- "$dir"
+    for name in "$manifest" "$archive" "$binding"; do
+        expected=$(awk -v f="$name" '$2 == f {print $1}' "$trusted_manifests" "$trusted_assets" | sort -u)
+        [[ $expected =~ ^[a-f0-9]{64}$ ]] || die "No single trusted checksum for $name."
+        if [[ -f "$dir/$name" ]] && [[ $(sha256sum -- "$dir/$name" | cut -d ' ' -f 1) == "$expected" ]]; then
+            continue
+        fi
+        printf 'Downloading %s\n' "$name" | tee -a "$log_file"
+        curl --disable --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+            --connect-timeout 15 --max-time 900 -o "$dir/.$name.part" -- "$base/$name" \
+            || die "Could not download $name from $tag."
+        actual=$(sha256sum -- "$dir/.$name.part" | cut -d ' ' -f 1)
+        [[ $actual == "$expected" ]] || { rm -f -- "$dir/.$name.part"; die "Checksum mismatch for $name."; }
+        mv -fT -- "$dir/.$name.part" "$dir/$name"
+    done
+    # The upstream manifest must list exactly the archive and binding with the trusted digests.
+    (cd "$dir" && tr -d '\r' < "$manifest" | sha256sum --check --strict --quiet -) >> "$log_file" 2>&1 \
+        || die "The rusty_v8 manifest does not match its assets."
+    [[ $(wc -l < "$dir/$manifest") -eq 2 ]] || die 'Unexpected rusty_v8 manifest length.'
+    v8_env=(RUSTY_V8_ARCHIVE="$dir/$archive" RUSTY_V8_SRC_BINDING_PATH="$dir/$binding"
+        RUSTY_V8_ARCHIVE_SHA256="$(sha256sum -- "$dir/$archive" | cut -d ' ' -f 1)")
+    printf 'v8=%s archive_sha256=%s\n' "$v8_version" "${v8_env[2]#*=}" >> "$log_file"
 }
 
 promote() {
@@ -247,7 +356,16 @@ fi
 tag=rust-v"$version"
 verify_release "$version" "$tag"
 
-stage=$(mktemp -d /tmp/codex-tui-update.XXXXXXXX)
+# Persistent, fixed location (not tmpfs /tmp). A fixed source path keeps Cargo's
+# workspace package IDs stable so target/ does not accumulate per-run copies.
+stage="$state_dir/stage"
+if [[ -e $stage ]]; then
+    upstream_git -C "$repo" worktree remove --force "$stage/source" >/dev/null 2>&1 || :
+    upstream_git -C "$repo" worktree remove --force "$stage/test-source" >/dev/null 2>&1 || :
+    rm -rf -- "$stage"
+fi
+[[ -d $repo ]] && upstream_git -C "$repo" worktree prune >/dev/null 2>&1
+mkdir -m 0700 -- "$stage"
 if [[ ! -d $repo ]]; then
     incoming=$(mktemp -d "$state_dir/.upstream.XXXXXXXX")
     upstream_git clone --bare --template= --depth=1 --single-branch --branch "$tag" \
@@ -272,6 +390,7 @@ if ! "$rustup_binary" run "$toolchain" cargo --version >> "$log_file" 2>&1; then
         >> "$log_file" 2>&1
 fi
 printf 'toolchain=%s\n' "$toolchain" >> "$log_file"
+setup_rusty_v8
 if [[ $mode == --review-lockfile ]]; then
     write_lockfile_review
     exit 0
@@ -292,10 +411,32 @@ printf 'lockfile_origin=%s\nlockfile_upstream_sha256=%s\nlockfile_sha256=%s\n' \
     "$lockfile_origin" "$lockfile_base" "$lockfile_digest" >> "$log_file"
 
 if [[ ! -f "$state_dir/releases/$id/verified" || ! -x "$state_dir/releases/$id/codex" ]]; then
+    # Tests: upstream CI configuration (see setup_test_tree).
+    release_worktree=$worktree
+    setup_test_tree
+    worktree=$test_worktree
+    cargo_run test-tree update --workspace --locked --offline \
+        || die 'The upstream Cargo.lock does not resolve for the test tree.'
+    [[ $(file_digest "$worktree/$lockfile_path") == "$lockfile_base" ]] || die 'Cargo changed the upstream lockfile.'
+    cargo_test stock --locked -p codex-tui --lib
+    cargo_test stock --locked -p codex-cli
+    cargo_test stock --locked -p codex-linux-sandbox
+    for patch in "${patches[@]}"; do
+        upstream_git -C "$worktree" apply --index --check "$patch" >> "$log_file" 2>&1 \
+            || die "Patch conflict in ${patch##*/} for $tag."
+        upstream_git -C "$worktree" apply --index "$patch" >> "$log_file" 2>&1
+    done
+    check_scope
+    cargo_test compact --locked -p codex-tui --lib compact_profile
+    for snapshot in "${compact_snapshots[@]}"; do
+        rg -q "test .*::$snapshot \.\.\. ok$" "$log_file" \
+            || die "The candidate did not pass the expected $snapshot snapshot."
+    done
+    [[ $(file_digest "$worktree/$lockfile_path") == "$lockfile_base" ]] || die 'Cargo changed the upstream lockfile.'
+    worktree=$release_worktree
+
+    # Release builds: the tag as published, with the reviewed lockfile.
     check_locked_resolution
-    cargo_run stock test --locked -p codex-tui --lib
-    cargo_run stock test --locked -p codex-cli
-    cargo_run stock test --locked -p codex-linux-sandbox
     cargo_run stock build --locked --release -p codex-cli --bin codex
     verify_frozen_lockfile
     upstream_git -C "$worktree" diff --exit-code -- >> "$log_file"
@@ -319,11 +460,6 @@ if [[ ! -f "$state_dir/releases/$id/verified" || ! -x "$state_dir/releases/$id/c
     check_scope
     verify_frozen_lockfile
     printf '%s\n' 'scope=passed' >> "$log_file"
-    cargo_run compact test --locked -p codex-tui --lib compact_profile
-    for snapshot in compact_profile_session_header compact_profile_composer_frame; do
-        rg -q "test .*::$snapshot \.\.\. ok$" "$log_file" \
-            || die "The candidate did not pass the expected $snapshot snapshot."
-    done
     cargo_run compact build --locked --release -p codex-cli --bin codex
 
     upstream_git -C "$worktree" diff --exit-code -- >> "$log_file"

@@ -1,0 +1,280 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex TUI <codex-tui@localhost>
+Date: Sun, 6 Dec 2026 00:08:02 -0500
+Subject: [PATCH] Align the compact profile with the reference layout
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Three-row original mark with version, model and effort, subscription plan and directory. No onboarding command list or empty-state animation in the compact profile. ❯ prompt for the composer and submitted messages. Effort fill glyph with the /model hint on the composer rule.
+---
+ codex-rs/tui/src/bottom_pane/chat_composer.rs | 34 ++++++++++++--
+ .../chat_composer/snapshot_tests.rs           | 15 ++++--
+ codex-rs/tui/src/empty_state_animation.rs     |  7 ++-
+ codex-rs/tui/src/history_cell/messages.rs     |  9 +++-
+ codex-rs/tui/src/history_cell/session.rs      | 47 +++++++++++++------
+ .../history_cell/session_transcript_tests.rs  | 10 ++--
+ 6 files changed, 90 insertions(+), 32 deletions(-)
+
+diff --git a/codex-rs/tui/src/bottom_pane/chat_composer.rs b/codex-rs/tui/src/bottom_pane/chat_composer.rs
+index fa55aeb..5ebf237 100644
+--- a/codex-rs/tui/src/bottom_pane/chat_composer.rs
++++ b/codex-rs/tui/src/bottom_pane/chat_composer.rs
+@@ -5005,6 +5005,11 @@ impl ChatComposer {
+             } else {
+                 "›".dim()
+             };
++            let prompt = if crate::style::COMPACT_LAYOUT && prompt.content == "›" {
++                Span::styled("❯", prompt.style)
++            } else {
++                prompt
++            };
+             buf.set_span(
+                 textarea_rect.x - LIVE_PREFIX_COLS,
+                 textarea_rect.y,
+@@ -5130,15 +5135,34 @@ fn render_compact_composer_frame(area: Rect, buf: &mut Buffer, effort: Option<&R
+         .border_style(rule_style)
+         .render(area, buf);
+     if let Some(effort) = effort {
+-        let label = Span::styled(format!(" {} ", effort.as_str()), rule_style);
+-        if let Ok(width) = u16::try_from(label.width())
+-            && width < area.width
+-        {
+-            buf.set_span(area.right() - width, area.top(), &label, width);
++        let label = Line::from(vec![
++            Span::styled(format!(" {} ", compact_effort_glyph(effort)), rule_style),
++            Span::styled(effort.as_str().to_string(), rule_style),
++            Span::styled(" · /model ", rule_style),
++        ]);
++        let width = u16::try_from(label.width()).unwrap_or(u16::MAX);
++        // Leave the rule visible on narrow terminals instead of truncating the label.
++        if width.saturating_add(4) <= area.width {
++            buf.set_line(area.right() - width - 1, area.top(), &label, width);
+         }
+     }
+ }
+ 
++/// A fill level that follows the effective reasoning effort.
++fn compact_effort_glyph(effort: &ReasoningEffort) -> &'static str {
++    match effort {
++        ReasoningEffort::None | ReasoningEffort::Minimal => "○",
++        ReasoningEffort::Low => "◔",
++        ReasoningEffort::Medium => "◑",
++        ReasoningEffort::High => "◕",
++        ReasoningEffort::XHigh
++        | ReasoningEffort::Max
++        | ReasoningEffort::Ultra
++        | ReasoningEffort::Persistent => "●",
++        ReasoningEffort::Custom(_) => "◌",
++    }
++}
++
+ #[cfg(test)]
+ #[path = "chat_composer/agents_navigation_tests.rs"]
+ mod agents_navigation_tests;
+diff --git a/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs b/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
+index cbfec0b..954d30d 100644
+--- a/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
++++ b/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
+@@ -161,7 +161,7 @@ fn draft_and_voice_composer_snapshots() {
+ 
+ #[test]
+ fn compact_profile_composer_frame() {
+-    let area = Rect::new(0, 0, 20, 3);
++    let area = Rect::new(0, 0, 32, 3);
+     let mut buf = Buffer::empty(area);
+     render_compact_composer_frame(area, &mut buf, Some(&ReasoningEffort::Medium));
+     let rows = buf
+@@ -176,9 +176,18 @@ fn compact_profile_composer_frame() {
+         .collect::<Vec<_>>()
+         .join("\n");
+     insta::assert_snapshot!(rows, @r"
+-    ──────────── medium
++    ──────────── ◑ medium · /model ─
+ 
+-    ────────────────────
++    ────────────────────────────────
+     ");
+     assert!(buf.content.iter().all(|cell| cell.bg == Color::Reset));
++
++    let narrow = Rect::new(0, 0, 12, 3);
++    let mut buf = Buffer::empty(narrow);
++    render_compact_composer_frame(narrow, &mut buf, Some(&ReasoningEffort::XHigh));
++    assert!(
++        buf.content
++            .iter()
++            .all(|cell| cell.symbol() == "─" || cell.symbol() == " ")
++    );
+ }
+diff --git a/codex-rs/tui/src/empty_state_animation.rs b/codex-rs/tui/src/empty_state_animation.rs
+index 2f2d4a9..db43e64 100644
+--- a/codex-rs/tui/src/empty_state_animation.rs
++++ b/codex-rs/tui/src/empty_state_animation.rs
+@@ -143,7 +143,9 @@ impl EmptyStateAnimation {
+         presentation: Presentation,
+         now: Instant,
+     ) -> Option<Duration> {
+-        if !self.eligible
++        // The compact profile keeps the empty transcript blank.
++        if crate::style::COMPACT_LAYOUT
++            || !self.eligible
+             || presentation == Presentation::Hidden
+             || area.is_empty()
+             || area.width > MAX_COLUMNS
+@@ -212,7 +214,8 @@ impl EmptyStateAnimation {
+         const MIN_STAGE_ROWS: u16 = 14;
+         let width = screen.width.saturating_sub(/*rhs*/ 4).min(MAX_COLUMNS);
+         let height = width * STAGE_ROWS / MAX_COLUMNS;
+-        if motion == MotionMode::Reduced
++        if crate::style::COMPACT_LAYOUT
++            || motion == MotionMode::Reduced
+             || composer != Some(ComposerState::Empty)
+             || height < MIN_STAGE_ROWS
+             || height > screen.height
+diff --git a/codex-rs/tui/src/history_cell/messages.rs b/codex-rs/tui/src/history_cell/messages.rs
+index 5ecd9d7..61129c6 100644
+--- a/codex-rs/tui/src/history_cell/messages.rs
++++ b/codex-rs/tui/src/history_cell/messages.rs
+@@ -282,10 +282,15 @@ impl HistoryCell for UserHistoryCell {
+                     false,
+                 )
+             } else {
++                let glyph = if crate::style::COMPACT_LAYOUT {
++                    "❯ "
++                } else {
++                    "› "
++                };
+                 let marker = if self.is_spoken() {
+-                    "› ".red().bold()
++                    glyph.red().bold()
+                 } else {
+-                    "› ".bold().dim()
++                    glyph.bold().dim()
+                 };
+                 let markdown = if self.uses_markdown() {
+                     crate::markdown::render_markdown_for_viewport(message, wrap_width)
+diff --git a/codex-rs/tui/src/history_cell/session.rs b/codex-rs/tui/src/history_cell/session.rs
+index 3533518..e4010aa 100644
+--- a/codex-rs/tui/src/history_cell/session.rs
++++ b/codex-rs/tui/src/history_cell/session.rs
+@@ -210,10 +210,15 @@ pub(crate) fn new_session_info(
+     .with_yolo_mode(has_yolo_permissions(
+         session.approval_policy,
+         &session.permission_profile,
+-    ));
++    ))
++    .with_plan_label(auth_plan.map(|plan| {
++        crate::subscription::SubscriptionDisplay::Status
++            .label(plan)
++            .to_string()
++    }));
+     let mut parts: Vec<Box<dyn HistoryCell>> = vec![Box::new(header)];
+ 
+-    if is_first_event && local_settings.tui.show_tooltips {
++    if is_first_event && local_settings.tui.show_tooltips && !crate::style::COMPACT_LAYOUT {
+         // Help lines below the header (new copy and list)
+         let help_lines: Vec<Line<'static>> = vec![
+             "  To get started, describe a task or try one of these commands:"
+@@ -321,6 +326,7 @@ pub(crate) struct SessionHeaderHistoryCell {
+     reasoning_effort: Option<ReasoningEffortConfig>,
+     directory: PathBuf,
+     yolo_mode: bool,
++    plan_label: Option<String>,
+ }
+ 
+ impl SessionHeaderHistoryCell {
+@@ -336,9 +342,15 @@ impl SessionHeaderHistoryCell {
+             reasoning_effort,
+             directory,
+             yolo_mode: false,
++            plan_label: None,
+         }
+     }
+ 
++    pub(crate) fn with_plan_label(mut self, plan_label: Option<String>) -> Self {
++        self.plan_label = plan_label;
++        self
++    }
++
+     pub(crate) fn with_yolo_mode(mut self, yolo_mode: bool) -> Self {
+         self.yolo_mode = yolo_mode;
+         self
+@@ -372,22 +384,27 @@ impl SessionHeaderHistoryCell {
+     }
+ 
+     fn compact_header(&self, width: usize) -> Vec<Line<'static>> {
+-        let logo_color = accent_color();
+-        let has_logo = width >= 30;
+-        let mut rows = vec![
+-            vec!["OpenAI Codex".bold(), format!(" (v{})", self.version).dim()],
+-            vec![self.model.clone().fg(logo_color)],
+-            vec![
+-                self.format_directory(Some(width.saturating_sub(usize::from(has_logo) * 5)))
+-                    .dim(),
+-            ],
+-        ];
++        // Original Codex mark: a rounded block with a `>_` prompt cut into it.
++        const MARK: [&str; 3] = [" ▄█████▄ ", "██▄▀█████", "▀█▄██▄▄▄▀"];
++        const MARK_COLUMNS: usize = 9 + 2;
++        let has_logo = width >= 36;
++        let text_width = width.saturating_sub(usize::from(has_logo) * MARK_COLUMNS);
++        let mut details = self.model.clone();
+         if let Some(effort) = self.reasoning_label() {
+-            rows[1].push(format!(" · {effort}").dim());
++            details.push_str(&format!(" with {effort} effort"));
++        }
++        if let Some(plan) = &self.plan_label {
++            details.push_str(&format!(" · ChatGPT {plan}"));
+         }
++        let mut rows = vec![
++            vec!["OpenAI Codex".bold(), format!(" v{}", self.version).dim()],
++            vec![details.dim()],
++            vec![self.format_directory(Some(text_width)).dim()],
++        ];
+         if has_logo {
+-            for (row, pixels) in rows.iter_mut().zip([" ▄▄▄ ", " █▖█ ", " ▀▀▀ "])
+-            {
++            let logo_color = accent_color();
++            for (row, pixels) in rows.iter_mut().zip(MARK) {
++                row.insert(0, "  ".into());
+                 row.insert(0, pixels.fg(logo_color));
+             }
+         }
+diff --git a/codex-rs/tui/src/history_cell/session_transcript_tests.rs b/codex-rs/tui/src/history_cell/session_transcript_tests.rs
+index 752529c..8cd5098 100644
+--- a/codex-rs/tui/src/history_cell/session_transcript_tests.rs
++++ b/codex-rs/tui/src/history_cell/session_transcript_tests.rs
+@@ -1,7 +1,6 @@
+ //! Session information appears only once all older transcript pages are available.
+ 
+ use super::*;
+-
+ use crate::pager_overlay::TranscriptHistoryState;
+ use crate::transcript_view::TranscriptView;
+ use crossterm::event::KeyModifiers;
+@@ -119,7 +118,8 @@ fn compact_profile_session_header() {
+         PathBuf::from("/work"),
+         "0.0.0",
+     )
+-    .with_yolo_mode(true);
++    .with_yolo_mode(true)
++    .with_plan_label(Some("Plus".to_string()));
+     let render = |width| {
+         header
+             .display_lines(width)
+@@ -129,9 +129,9 @@ fn compact_profile_session_header() {
+             .join("\n")
+     };
+     insta::assert_snapshot!(render(60), @r"
+-     ▄▄▄ OpenAI Codex (v0.0.0)
+-     █▖█ Fixture model · medium
+-     ▀▀▀ /work
++     ▄█████▄   OpenAI Codex v0.0.0
++    ██▄▀█████  Fixture model with medium effort · ChatGPT Plus
++    ▀█▄██▄▄▄▀  /work
+       permissions: YOLO mode
+     ");
+     assert!(!render(18).contains('█'));
+-- 
+2.56.0
+
