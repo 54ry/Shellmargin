@@ -43,6 +43,9 @@ cleanup() {
     if [[ -n $incoming ]]; then
         rm -rf -- "$incoming"
     fi
+    if [[ -n ${test_tmp:-} ]]; then
+        rm -rf -- "$test_tmp"
+    fi
     if (( result != 0 )) && [[ -n ${log_file:-} ]]; then
         printf 'Update failed (exit %s). See %s. Use codex-stock for the mise installation.\n' \
             "$result" "$log_file" >&2
@@ -185,7 +188,7 @@ cargo_run() {
         env -i HOME="$HOME" PATH=/usr/bin:/bin TERM=dumb \
             CARGO_HOME="$state_dir/cargo" CARGO_TARGET_DIR="$state_dir/target" \
             CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS="$build_jobs" CARGO_TERM_PROGRESS_WHEN=never \
-            RUST_MIN_STACK=8388608 TMPDIR="$stage/tmp" "${v8_env[@]}" \
+            RUST_MIN_STACK=8388608 TMPDIR="$test_tmp" "${v8_env[@]}" \
             INSTA_UPDATE=no "${profile_env[@]}" "$rustup_binary" run "$toolchain" cargo "$@"
     ) < /dev/null 2>&1 | tee "$stage/cargo-last.out" >> "$log_file"
     status=${PIPESTATUS[0]}
@@ -366,7 +369,10 @@ if [[ -e $stage ]]; then
     rm -rf -- "$stage"
 fi
 [[ -d $repo ]] && upstream_git -C "$repo" worktree prune >/dev/null 2>&1
-mkdir -m 0700 -- "$stage" "$stage/tmp"
+mkdir -m 0700 -- "$stage"
+# Tests need a disk-backed temporary directory (they copy the 1.4 GB debug binary; tmpfs
+# /tmp hits its quota) outside $HOME (snapshots expect temporary projects not to render as ~/...).
+test_tmp=$(mktemp -d /var/tmp/codex-refined.XXXXXXXX)
 if [[ ! -d $repo ]]; then
     incoming=$(mktemp -d "$state_dir/.upstream.XXXXXXXX")
     upstream_git clone --bare --template= --depth=1 --single-branch --branch "$tag" \

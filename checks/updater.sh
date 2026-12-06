@@ -20,6 +20,10 @@ grep -q 'RUST_MIN_STACK=8388608' "$updater" || fail 'cargo_run lacks RUST_MIN_ST
 grep -q 'stage="$state_dir/stage"' "$updater" || fail 'stage is not under the state directory'
 ! grep -q 'mktemp -d /tmp' "$updater" || fail 'updater still stages in /tmp'
 
+# Test TMPDIR: disk-backed and outside $HOME (snapshots substitute temp project paths).
+grep -q 'test_tmp=$(mktemp -d /var/tmp/codex-refined.XXXXXXXX)' "$updater" || fail 'test TMPDIR is not under /var/tmp'
+grep -q 'TMPDIR="$test_tmp"' "$updater" || fail 'cargo_run does not use the test TMPDIR'
+
 # Cargo must not inherit the terminal.
 grep -q ') < /dev/null 2>&1 | tee' "$updater" || fail 'cargo_run does not detach stdin'
 
