@@ -1,65 +1,65 @@
 Subject: [PATCH 5/5] Mark modified upstream TUI source files
 
 diff --git i/codex-rs/tui/src/bottom_pane/chat_composer.rs w/codex-rs/tui/src/bottom_pane/chat_composer.rs
-index 5ebf237..9ad3368 100644
+index 5ebf237..508cd40 100644
 --- i/codex-rs/tui/src/bottom_pane/chat_composer.rs
 +++ w/codex-rs/tui/src/bottom_pane/chat_composer.rs
 @@ -1 +1,2 @@
-+// Modified for the Claude-Style-Codex compact interface.
++// Modified for the Shellmargin compact interface.
  //! The chat composer is the bottom-pane text input state machine.
 diff --git i/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs w/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
-index 954d30d..6686dd2 100644
+index 954d30d..cb517f5 100644
 --- i/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
 +++ w/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
 @@ -1 +1,2 @@
-+// Modified for the Claude-Style-Codex compact interface.
++// Modified for the Shellmargin compact interface.
  //! Snapshot coverage for draft text, plugin mentions, shortcuts, and live voice controls.
 diff --git i/codex-rs/tui/src/chatwidget/status_surfaces.rs w/codex-rs/tui/src/chatwidget/status_surfaces.rs
-index dedb1c6..87b196b 100644
+index dedb1c6..c4f9876 100644
 --- i/codex-rs/tui/src/chatwidget/status_surfaces.rs
 +++ w/codex-rs/tui/src/chatwidget/status_surfaces.rs
 @@ -1 +1,2 @@
-+// Modified for the Claude-Style-Codex compact interface.
++// Modified for the Shellmargin compact interface.
  //! Status-line and terminal-title rendering helpers for `ChatWidget`.
 diff --git i/codex-rs/tui/src/empty_state_animation.rs w/codex-rs/tui/src/empty_state_animation.rs
-index db43e64..72e643c 100644
+index db43e64..75dd200 100644
 --- i/codex-rs/tui/src/empty_state_animation.rs
 +++ w/codex-rs/tui/src/empty_state_animation.rs
 @@ -1 +1,2 @@
-+// Modified for the Claude-Style-Codex compact interface.
++// Modified for the Shellmargin compact interface.
  //! The blossom welcome animation for onboarding, with a full-color final pose.
 diff --git i/codex-rs/tui/src/history_cell/messages.rs w/codex-rs/tui/src/history_cell/messages.rs
-index 61129c6..1028081 100644
+index 61129c6..2c9a30e 100644
 --- i/codex-rs/tui/src/history_cell/messages.rs
 +++ w/codex-rs/tui/src/history_cell/messages.rs
 @@ -1 +1,2 @@
-+// Modified for the Claude-Style-Codex compact interface.
++// Modified for the Shellmargin compact interface.
  //! User, assistant, reasoning, and streaming message history cells.
 diff --git i/codex-rs/tui/src/history_cell/session.rs w/codex-rs/tui/src/history_cell/session.rs
-index e4010aa..4a0b518 100644
+index e4010aa..b81e1e2 100644
 --- i/codex-rs/tui/src/history_cell/session.rs
 +++ w/codex-rs/tui/src/history_cell/session.rs
 @@ -1 +1,2 @@
-+// Modified for the Claude-Style-Codex compact interface.
++// Modified for the Shellmargin compact interface.
  //! Session headers, onboarding guidance, and transcript cards.
 diff --git i/codex-rs/tui/src/history_cell/session_transcript_tests.rs w/codex-rs/tui/src/history_cell/session_transcript_tests.rs
-index 8cd5098..f41b2d5 100644
+index 8cd5098..81f09c5 100644
 --- i/codex-rs/tui/src/history_cell/session_transcript_tests.rs
 +++ w/codex-rs/tui/src/history_cell/session_transcript_tests.rs
 @@ -1 +1,2 @@
-+// Modified for the Claude-Style-Codex compact interface.
++// Modified for the Shellmargin compact interface.
  //! Session information appears only once all older transcript pages are available.
 diff --git i/codex-rs/tui/src/status_indicator_widget.rs w/codex-rs/tui/src/status_indicator_widget.rs
-index 80b6722..d157452 100644
+index 80b6722..e295d09 100644
 --- i/codex-rs/tui/src/status_indicator_widget.rs
 +++ w/codex-rs/tui/src/status_indicator_widget.rs
 @@ -1 +1,2 @@
-+// Modified for the Claude-Style-Codex compact interface.
++// Modified for the Shellmargin compact interface.
  //! A live task status row rendered above the composer while the agent is busy.
 diff --git i/codex-rs/tui/src/style.rs w/codex-rs/tui/src/style.rs
-index 5dfaf2b..c16cc26 100644
+index 5dfaf2b..d1bb84d 100644
 --- i/codex-rs/tui/src/style.rs
 +++ w/codex-rs/tui/src/style.rs
 @@ -1 +1,2 @@
-+// Modified for the Claude-Style-Codex compact interface.
++// Modified for the Shellmargin compact interface.
  //! Shared TUI colors and semantic styles, including the picker and transcript accent.

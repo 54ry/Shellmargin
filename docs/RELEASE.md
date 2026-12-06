@@ -1,43 +1,37 @@
-# v0.1.0 release candidate
+# Shellmargin v0.1.0
 
-First experimental source release of the compact Rust TUI for OpenAI Codex 0.174.0. Target platform is Linux x86-64 with glibc. Installation is user-local and uses the official Codex source, the reviewed lockfile and the patch series in this repository. Two native helpers are built from the same source. The `codex-tui` command uses your existing Codex configuration. Stock Codex remains available separately.
+Experimental source prerelease for Linux x86-64 with glibc, pinned to OpenAI Codex 0.174.0. Shellmargin adds a compact terminal layout while using the native Codex application and login. It installs a separate `codex-tui` command with stock fallback and offline rollback.
 
-See the [install, update and rollback instructions](ARCHITECTURE.md). This release requires local compilation. Compatibility is pinned to one upstream version. Compressed binaries, binary checksums, and signed binary provenance are deferred until the linked third-party inventory and redistribution obligations are resolved. [Verification record](VERIFICATION.md)
+See the [build requirements and install instructions](ARCHITECTURE.md#install). This release requires local compilation. Support for other Codex versions and redistributable binaries is future work. [Verification record](VERIFICATION.md)
+
+## Source distribution
+
+The [Apache-2.0 license](../LICENSE) matches the upstream copy at the pinned commit. [NOTICE](../NOTICE) retains the OpenAI copyright and Ratatui attribution and MIT text. The patch series places a modification notice in each of the nine modified upstream files. The archive contains Shellmargin's tooling, patches, reviewed lockfile correction, documentation and original screenshots. It ships no compiled dependencies or runtime helpers. Compilation retrieves upstream code and pinned build inputs separately.
+
+Any future binary release needs a linked-dependency inventory, including native V8 components and both helper builds. If packaging Bubblewrap, include its license and meet applicable corresponding-source obligations.
 
 ## Publication
 
-- Resolve the historical capture and commit-email disclosures while the repository is private. Any rewrite needs explicit approval, a secure local backup and a separately verified sanitized history.
-- Choose an independent project name or confirm the trademark permissions for the existing name. **Shellmargin**, described as “a compact terminal interface for OpenAI Codex,” is a candidate pending name clearance.
-- Run `checks` and the manual `Verify source release` workflow on the candidate commit. Set the repository variable `CODEX_RELEASE_RUNNER` to a trusted ephemeral Linux x86-64 runner with at least 75 GiB free and the [build prerequisites](ARCHITECTURE.md#install). Confirm the full Rust tests and clean install smoke pass.
-- Once the candidate and its source archive have been approved, tag the reviewed commit and create a draft. Attach only the reviewed source archive and its SHA-256 file. A SHA-256 file checks content equality. A signed tag or signed attestation establishes publisher identity separately.
-- Obtain explicit approval for visibility and publication, then publish the source release as a prerelease. Keep maintenance to verified upstream ports, compatibility fixes and security updates.
+Review the sanitized history and preserve the original repository and recovery copy. After approval, create an empty private repository at `54ry/Shellmargin` and push the sanitized release branch as `main`. Run the full [release verification](ARCHITECTURE.md#how-it-works) on a trusted Linux x86-64 runner with network access and at least 75 GiB free. The private candidate branch is `release/v0.1.0`. The installation command points to the final `v0.1.0` tag in `54ry/Shellmargin`.
 
-Suggested repository description is “A compact Rust terminal interface for OpenAI Codex.” Suggested topics are `terminal`, `tui`, `rust`, `codex`, and `linux`.
-
-After the privacy and naming decisions, verify the approved commit is on the private repository's default branch. Run the full workflow there, and review its job log before tagging. With Git signing configured, prepare the draft with the final project name and repository URL.
+After full verification passes on the approved commit, create the signed release tag with an established signing key.
 
 ```bash
-repo=54ry/Claude-Style-Codex
-git tag -s v0.1.0 APPROVED_COMMIT -m 'v0.1.0 source release'
+git tag -s v0.1.0 APPROVED_COMMIT -m 'Shellmargin v0.1.0'
 git verify-tag v0.1.0
 git push origin refs/tags/v0.1.0
-git archive --format=tar --prefix=codex-tui-v0.1.0/ v0.1.0 | gzip -n > codex-tui-v0.1.0-source.tar.gz
-sha256sum codex-tui-v0.1.0-source.tar.gz > SHA256SUMS
+git archive --format=tar --prefix=Shellmargin-v0.1.0/ v0.1.0 | gzip -n > Shellmargin-v0.1.0-source.tar.gz
+sha256sum Shellmargin-v0.1.0-source.tar.gz > SHA256SUMS
 sha256sum -c SHA256SUMS
-sed -e '/^## Publication/,$d' -e '1d' \
-  -e "s|(ARCHITECTURE.md)|(https://github.com/$repo/blob/v0.1.0/docs/ARCHITECTURE.md)|" \
-  -e "s|(VERIFICATION.md)|(https://github.com/$repo/blob/v0.1.0/docs/VERIFICATION.md)|" \
+sed -e '/^## Source distribution/,$d' -e '1d' \
+  -e 's|(ARCHITECTURE.md#install)|(https://github.com/54ry/Shellmargin/blob/v0.1.0/docs/ARCHITECTURE.md#install)|' \
+  -e 's|(VERIFICATION.md)|(https://github.com/54ry/Shellmargin/blob/v0.1.0/docs/VERIFICATION.md)|' \
   docs/RELEASE.md > release-notes.md
-gh release create v0.1.0 codex-tui-v0.1.0-source.tar.gz SHA256SUMS \
-  --repo "$repo" --verify-tag --draft --prerelease --title 'v0.1.0' --notes-file release-notes.md
+gh release create v0.1.0 Shellmargin-v0.1.0-source.tar.gz SHA256SUMS \
+  --repo 54ry/Shellmargin --verify-tag --draft --prerelease --title 'Shellmargin v0.1.0' \
+  --notes-file release-notes.md
 ```
 
-Review the draft and request explicit approval for both the visibility change and release publication. After approval, change visibility under the repository's GitHub settings and publish the prerelease.
+The signed tag identifies the publisher and source commit when verified with a trusted key. SHA-256 checks archive bytes. Recreate the archive from the verified tag to check its relationship to the signed source. Review the draft, then obtain approval to change repository visibility and publish.
 
-## License and branding
-
-`LICENSE` matches the pinned upstream Apache-2.0 license. `NOTICE` retains the upstream and Ratatui attributions and the Ratatui MIT text. The final patch puts a modification notice in all nine changed upstream source files. The source archive contains the project patches and tooling, along with the genuine screenshots. It contains no stock Codex binaries, compiled dependencies, V8 payloads or Claude Code assets. The UI derives from Codex source.
-
-A future binary release needs a complete inventory of linked Rust dependencies and native inputs, including the upstream Rusty V8 archive with Chromium, ICU and other components. Review both helper outputs. If packaging Bubblewrap, include the applicable LGPL terms and satisfy corresponding source obligations. Build provenance for a private GitHub repository depends on the account plan. [GitHub artifact attestation availability](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations#who-can-use-this-feature)
-
-The working name prominently combines two vendors' product marks. Use an independent project name and factual upstream attribution before publication. [Anthropic Trademark Guidelines](https://www.anthropic.com/legal/trademark-guidelines) · [OpenAI Design Guidelines](https://openai.com/brand/)
+Repository description is “A compact Rust terminal interface for OpenAI Codex.” Topics are `terminal`, `tui`, `rust`, `codex`, and `linux`.

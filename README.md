@@ -1,4 +1,4 @@
-# Claude-Style-Codex
+# Shellmargin
 
 I preferred Claude Code’s terminal layout and wanted to keep using Codex. I built a compact profile for the native Rust TUI with a smaller header, transparent composer, live reasoning effort and the current permission mode. I directed and reviewed the AI-assisted implementation.
 
@@ -11,11 +11,11 @@ I preferred Claude Code’s terminal layout and wanted to keep using Codex. I bu
 
 ## Try it
 
-The v0.1.0 candidate targets **Linux x86-64** and builds from the reviewed Codex 0.174.0 source. Read the [build requirements](docs/ARCHITECTURE.md#install) before starting. The source build takes time and disk space.
+The experimental v0.1.0 source release targets **Linux x86-64** and builds from the reviewed Codex 0.174.0 source. Read the [build requirements](docs/ARCHITECTURE.md#install) before starting. The source build takes time and disk space.
 
 ```bash
-git clone https://github.com/54ry/Claude-Style-Codex.git
-cd Claude-Style-Codex
+git clone --branch v0.1.0 https://github.com/54ry/Shellmargin.git
+cd Shellmargin
 ./install.sh
 ~/.local/bin/codex-update
 ~/.local/bin/codex-tui
@@ -25,6 +25,6 @@ The compact build uses the existing Codex login, configuration, tools and sessio
 
 ## Status
 
-Experimental and source-only. The compact UI has been exercised on Arch Linux in Ghostty and a test terminal. A clean full source build and upgrade to a second upstream version remain release checks. [Verification record](docs/VERIFICATION.md)
+The compact UI was tested on Arch Linux in Ghostty and a test terminal. Shellmargin builds against one reviewed upstream version. Binary downloads and support for newer Codex versions are future work. [Verification record](docs/VERIFICATION.md)
 
 Licensed under [Apache-2.0](LICENSE) and based on [OpenAI Codex](https://github.com/openai/codex). This is an independent project unaffiliated with OpenAI or Anthropic.

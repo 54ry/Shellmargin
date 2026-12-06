@@ -1,4 +1,4 @@
-Claude-Style-Codex
+Shellmargin
 Unofficial patches and tooling for OpenAI Codex.
 
 This project contains patches that modify source files of OpenAI Codex
@@ -15,7 +15,7 @@ This project contains patches that modify source files of OpenAI Codex
 The files in patches/ identify and mark modified upstream source. Builds produced by
 codex-update are modified versions of OpenAI Codex.
 
-Claude-Style-Codex is not affiliated with or endorsed by OpenAI or Anthropic. It contains
+Shellmargin is not affiliated with or endorsed by OpenAI or Anthropic. It contains
 no Claude Code source code or assets.
 
 Ratatui MIT license

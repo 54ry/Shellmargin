@@ -1,7 +1,8 @@
 # Changelog
 
-## v0.1.0 candidate
+## v0.1.0
 
+- Adopted Shellmargin as the project name.
 - Install alongside official Codex with a separate `codex-tui` command and clean uninstall.
 - Use a reviewed source pin, build the two matching helpers, and verify the complete bundle before launch.
 - Check upstream independently of selection. Roll back offline to the previous verified build or stock Codex.
@@ -10,7 +11,6 @@
 ## Before v0.1.0 (2026-12-06)
 
 ### Changed
-- Renamed the project and GitHub repository to Claude-Style-Codex.
 
 ### Added
 - Patch 0004: three-row header with original Codex mark, `with <effort> effort` and the account's plan; `❯` prompt for the composer and submitted messages; effort fill glyph with `/model` hint on the composer rule; no onboarding list or empty-state animation in the compact profile.
