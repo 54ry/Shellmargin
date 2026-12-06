@@ -11,10 +11,10 @@ I preferred Claude Code’s terminal layout and wanted to keep using Codex. I bu
 
 ## Try it
 
-The experimental v0.1.0 source release targets **Linux x86-64** and builds from the reviewed Codex 0.174.0 source. Read the [build requirements](docs/ARCHITECTURE.md#install) before starting. The source build takes time and disk space.
+Shellmargin is experimental and source-only. It targets **Linux x86-64** and pins Codex 0.174.0. Read the [build requirements](docs/ARCHITECTURE.md#install) before starting. Building takes time and disk space.
 
 ```bash
-git clone --branch v0.1.0 https://github.com/54ry/Shellmargin.git
+git clone --branch main https://github.com/54ry/Shellmargin.git
 cd Shellmargin
 ./install.sh
 ~/.local/bin/codex-update
@@ -25,6 +25,6 @@ The compact build uses the existing Codex login, configuration, tools and sessio
 
 ## Status
 
-The compact UI was tested on Arch Linux in Ghostty and a test terminal. Shellmargin builds against one reviewed upstream version. Binary downloads and support for newer Codex versions are future work. [Verification record](docs/VERIFICATION.md)
+The earlier verified build was tested on Arch Linux in Ghostty and a test terminal. Shell, installer, patch application, and lockfile checks cover the revised source. Full compilation and the formal v0.1.0 release remain pending. [Verification record](docs/VERIFICATION.md)
 
 Licensed under [Apache-2.0](LICENSE) and based on [OpenAI Codex](https://github.com/openai/codex). This is an independent project unaffiliated with OpenAI or Anthropic.
