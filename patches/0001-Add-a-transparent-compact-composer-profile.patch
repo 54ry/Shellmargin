@@ -1,0 +1,203 @@
+From ead5268153fd938d6ca904ceb149aed8942c9d7b Mon Sep 17 00:00:00 2001
+From: Codex TUI <codex-tui@localhost>
+Date: Sat, 5 Dec 2026 22:40:49 -0500
+Subject: [PATCH 1/2] Add a transparent compact composer profile
+
+---
+ codex-rs/tui/src/bottom_pane/chat_composer.rs | 59 +++++++++++++++----
+ .../chat_composer/snapshot_tests.rs           | 27 +++++++++
+ codex-rs/tui/src/style.rs                     |  6 ++
+ 3 files changed, 81 insertions(+), 11 deletions(-)
+
+diff --git a/codex-rs/tui/src/bottom_pane/chat_composer.rs b/codex-rs/tui/src/bottom_pane/chat_composer.rs
+index 89005ae..fa55aeb 100644
+--- a/codex-rs/tui/src/bottom_pane/chat_composer.rs
++++ b/codex-rs/tui/src/bottom_pane/chat_composer.rs
+@@ -668,6 +668,7 @@ pub(crate) struct ChatComposer {
+     frame_requester: Option<FrameRequester>,
+     sparkle: sparkle::Sparkle,
+     effort_tier: Option<EffortTier>,
++    displayed_reasoning_effort: Option<ReasoningEffort>,
+     effort_animation_style: Option<IgnitionStyle>,
+     effort_ignition: Option<EffortIgnition>,
+     voice_strip: Option<VoiceStrip>,
+@@ -863,6 +864,7 @@ impl ChatComposer {
+             frame_requester: None,
+             sparkle: sparkle::Sparkle::default(),
+             effort_tier: None,
++            displayed_reasoning_effort: None,
+             effort_animation_style: None,
+             effort_ignition: None,
+             voice_strip: None,
+@@ -926,11 +928,14 @@ impl ChatComposer {
+         effort: Option<&ReasoningEffort>,
+         animations_enabled: bool,
+     ) -> bool {
++        let label_changed =
++            crate::style::COMPACT_LAYOUT && self.displayed_reasoning_effort.as_ref() != effort;
++        self.displayed_reasoning_effort = effort.cloned();
+         let tier = EffortTier::from_effort(effort);
+         let is_baseline = !self.effort_observed;
+         self.effort_observed = true;
+         if self.effort_tier == tier {
+-            return false;
++            return label_changed;
+         }
+         self.effort_tier = tier;
+         self.effort_ignition = None;
+@@ -962,6 +967,7 @@ impl ChatComposer {
+         effort: Option<&ReasoningEffort>,
+     ) {
+         self.effort_tier = EffortTier::from_effort(effort);
++        self.displayed_reasoning_effort = effort.cloned();
+         self.effort_observed = true;
+         self.effort_ignition = None;
+         self.effort_status_line_transition = None;
+@@ -4926,18 +4932,33 @@ impl ChatComposer {
+             selection.register(status.intersection(buf.area), changed);
+             selection.register(footer_rect.intersection(buf.area), changed);
+         }
+-        let style = user_message_style();
+-        let mut block = Block::default().style(style);
+-        // Mark the padding without guessing a fill that could hide the terminal's cursor.
+-        if style.bg.is_none() && !textarea_rect.is_empty() {
+-            let gray = crate::terminal_palette::best_color((128, 128, 128));
+-            if gray != Color::Reset {
+-                block = block
+-                    .borders(Borders::TOP | Borders::BOTTOM)
+-                    .border_style(gray);
++        let compact = crate::style::COMPACT_LAYOUT && self.config.slash_commands_enabled;
++        let style = if compact {
++            Style::default()
++        } else {
++            user_message_style()
++        };
++        if compact {
++            if !textarea_rect.is_empty() {
++                render_compact_composer_frame(
++                    composer_rect,
++                    buf,
++                    self.displayed_reasoning_effort.as_ref(),
++                );
+             }
++        } else {
++            let mut block = Block::default().style(style);
++            // Mark the padding without guessing a fill that could hide the terminal's cursor.
++            if style.bg.is_none() && !textarea_rect.is_empty() {
++                let gray = crate::terminal_palette::best_color((128, 128, 128));
++                if gray != Color::Reset {
++                    block = block
++                        .borders(Borders::TOP | Borders::BOTTOM)
++                        .border_style(gray);
++                }
++            }
++            block.render(composer_rect, buf);
+         }
+-        block.render(composer_rect, buf);
+         if let Some(previews) = options.image_previews {
+             previews.render(
+                 thumbnails,
+@@ -5102,6 +5123,22 @@ impl ChatComposer {
+     }
+ }
+ 
++fn render_compact_composer_frame(area: Rect, buf: &mut Buffer, effort: Option<&ReasoningEffort>) {
++    let rule_style = crate::style::secondary_text_style();
++    Block::default()
++        .borders(Borders::TOP | Borders::BOTTOM)
++        .border_style(rule_style)
++        .render(area, buf);
++    if let Some(effort) = effort {
++        let label = Span::styled(format!(" {} ", effort.as_str()), rule_style);
++        if let Ok(width) = u16::try_from(label.width())
++            && width < area.width
++        {
++            buf.set_span(area.right() - width, area.top(), &label, width);
++        }
++    }
++}
++
+ #[cfg(test)]
+ #[path = "chat_composer/agents_navigation_tests.rs"]
+ mod agents_navigation_tests;
+diff --git a/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs b/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
+index fa3455e..cbfec0b 100644
+--- a/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
++++ b/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
+@@ -1,5 +1,6 @@
+ //! Snapshot coverage for draft text, plugin mentions, shortcuts, and live voice controls.
+ 
++use super::render_compact_composer_frame;
+ use super::tests::new_test_composer;
+ use super::tests::snapshot_composer_state_with_width;
+ use super::tests::test_plugin_summary;
+@@ -10,12 +11,14 @@ use crate::key_hint::ShortcutHint;
+ use crate::keymap::RuntimeKeymap;
+ use crate::render::renderable::Renderable;
+ use codex_plugin::PluginCapabilitySummary;
++use codex_protocol::openai_models::ReasoningEffort;
+ use crossterm::event::KeyCode;
+ use crossterm::event::KeyEvent;
+ use crossterm::event::KeyModifiers;
+ use pretty_assertions::assert_eq;
+ use ratatui::buffer::Buffer;
+ use ratatui::layout::Rect;
++use ratatui::style::Color;
+ 
+ #[test]
+ fn plugin_mention_uses_display_name_for_opaque_id() {
+@@ -155,3 +158,27 @@ fn draft_and_voice_composer_snapshots() {
+         },
+     );
+ }
++
++#[test]
++fn compact_profile_composer_frame() {
++    let area = Rect::new(0, 0, 20, 3);
++    let mut buf = Buffer::empty(area);
++    render_compact_composer_frame(area, &mut buf, Some(&ReasoningEffort::Medium));
++    let rows = buf
++        .content
++        .chunks(usize::from(area.width))
++        .map(|row| {
++            row.iter()
++                .map(ratatui::buffer::Cell::symbol)
++                .collect::<String>()
++        })
++        .map(|row| row.trim_end().to_owned())
++        .collect::<Vec<_>>()
++        .join("\n");
++    insta::assert_snapshot!(rows, @r"
++    ──────────── medium
++
++    ────────────────────
++    ");
++    assert!(buf.content.iter().all(|cell| cell.bg == Color::Reset));
++}
+diff --git a/codex-rs/tui/src/style.rs b/codex-rs/tui/src/style.rs
+index d2a9af5..5dfaf2b 100644
+--- a/codex-rs/tui/src/style.rs
++++ b/codex-rs/tui/src/style.rs
+@@ -18,6 +18,9 @@ use ratatui::style::Color;
+ use ratatui::style::Modifier;
+ use ratatui::style::Style;
+ 
++/// Select this presentation profile when building the local Codex binary.
++pub(crate) const COMPACT_LAYOUT: bool = option_env!("CODEX_TUI_COMPACT").is_some();
++
+ const LIGHT_BG_ACCENT_RGB: (u8, u8, u8) = (28, 100, 200);
+ 
+ /// ChatGPT Blue 100 (#A4CDFB), used for selection fills on light backgrounds.
+@@ -101,6 +104,9 @@ pub(crate) fn shortcut_hud_style() -> Style {
+ 
+ /// Submitted prompts use a lighter fill than the editable composer in either theme.
+ pub(crate) fn history_prompt_style() -> Style {
++    if COMPACT_LAYOUT {
++        return Style::default();
++    }
+     let Some(background) = default_bg() else {
+         return history_prompt_fallback(effective_stdout_color_level());
+     };
+-- 
+2.56.0
+

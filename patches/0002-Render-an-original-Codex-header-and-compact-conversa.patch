@@ -1,0 +1,248 @@
+From 5d5a6ef277853aac94d82b47d75e4105e025cb6a Mon Sep 17 00:00:00 2001
+From: Codex TUI <codex-tui@localhost>
+Date: Sat, 5 Dec 2026 22:40:49 -0500
+Subject: [PATCH 2/2] Render an original Codex header and compact conversation
+
+---
+ codex-rs/tui/src/history_cell/messages.rs     | 24 ++++++---
+ codex-rs/tui/src/history_cell/session.rs      | 49 ++++++++++++++-----
+ .../history_cell/session_transcript_tests.rs  | 42 ++++++++++++++++
+ codex-rs/tui/src/status_indicator_widget.rs   | 24 +++++++--
+ 4 files changed, 116 insertions(+), 23 deletions(-)
+
+diff --git a/codex-rs/tui/src/history_cell/messages.rs b/codex-rs/tui/src/history_cell/messages.rs
+index 8710029..5ecd9d7 100644
+--- a/codex-rs/tui/src/history_cell/messages.rs
++++ b/codex-rs/tui/src/history_cell/messages.rs
+@@ -313,7 +313,10 @@ impl HistoryCell for UserHistoryCell {
+         if wrapped_images.is_empty() && wrapped_message.is_empty() {
+             return Vec::new();
+         }
+-        let mut lines = vec![HyperlinkLine::new(Line::from("").style(style))];
++        let mut lines = Vec::new();
++        if !crate::style::COMPACT_LAYOUT {
++            lines.push(HyperlinkLine::new(Line::from("").style(style)));
++        }
+         if !wrapped_images.is_empty() {
+             lines.extend(prefix_hyperlink_lines(
+                 wrapped_images,
+@@ -541,7 +544,7 @@ impl HistoryCell for AgentMessageCell {
+         let mut wrapped = Vec::new();
+         for (index, line) in self.lines.iter().enumerate() {
+             let initial_indent = if index == 0 && self.is_first_line {
+-                "• ".dim().into()
++                assistant_marker().into()
+             } else {
+                 "  ".into()
+             };
+@@ -722,6 +725,14 @@ pub(super) fn normalize_whitespace_only_hyperlink_lines(
+     lines
+ }
+ 
++fn assistant_marker() -> Span<'static> {
++    if crate::style::COMPACT_LAYOUT {
++        "◆ ".fg(crate::style::accent_color())
++    } else {
++        "• ".dim()
++    }
++}
++
+ impl AgentMarkdownCell {
+     fn render_lines(
+         &self,
+@@ -734,13 +745,12 @@ impl AgentMarkdownCell {
+             else {
+                 return prefix_hyperlink_lines(
+                     vec![HyperlinkLine::new(Line::default())],
+-                    "• ".dim(),
++                    assistant_marker(),
+                     "  ".into(),
+                 );
+             };
+ 
+-            // Re-render markdown from source at the current width. Reserve 2 columns for the "• " /
+-            // " " prefix prepended below.
++            // Re-render markdown from source at the current width with room for the reply marker.
+             let markdown = |source: &str| {
+                 crate::markdown::render_markdown_agent_with_list_spacing(
+                     source,
+@@ -755,7 +765,7 @@ impl AgentMarkdownCell {
+                 if self.spoken_artifacts {
+                     super::spoken_artifacts::annotate_spoken_artifacts(&mut lines, &self.cwd);
+                 }
+-                prefix_hyperlink_lines(lines, "• ".dim(), "  ".into())
++                prefix_hyperlink_lines(lines, assistant_marker(), "  ".into())
+             } else {
+                 super::async_questions::render(
+                     &self.markdown_source,
+@@ -849,7 +859,7 @@ impl HistoryCell for StreamingAgentTailCell {
+         normalize_whitespace_only_hyperlink_lines(prefix_hyperlink_lines(
+             self.lines.clone(),
+             if self.is_first_line {
+-                "• ".dim()
++                assistant_marker()
+             } else {
+                 "  ".into()
+             },
+diff --git a/codex-rs/tui/src/history_cell/session.rs b/codex-rs/tui/src/history_cell/session.rs
+index ac64947..3533518 100644
+--- a/codex-rs/tui/src/history_cell/session.rs
++++ b/codex-rs/tui/src/history_cell/session.rs
+@@ -371,6 +371,29 @@ impl SessionHeaderHistoryCell {
+         formatted
+     }
+ 
++    fn compact_header(&self, width: usize) -> Vec<Line<'static>> {
++        let logo_color = accent_color();
++        let has_logo = width >= 30;
++        let mut rows = vec![
++            vec!["OpenAI Codex".bold(), format!(" (v{})", self.version).dim()],
++            vec![self.model.clone().fg(logo_color)],
++            vec![
++                self.format_directory(Some(width.saturating_sub(usize::from(has_logo) * 5)))
++                    .dim(),
++            ],
++        ];
++        if let Some(effort) = self.reasoning_label() {
++            rows[1].push(format!(" · {effort}").dim());
++        }
++        if has_logo {
++            for (row, pixels) in rows.iter_mut().zip([" ▄▄▄ ", " █▖█ ", " ▀▀▀ "])
++            {
++                row.insert(0, pixels.fg(logo_color));
++            }
++        }
++        rows.into_iter().map(Line::from).collect()
++    }
++
+     fn reasoning_label(&self) -> Option<&str> {
+         self.reasoning_effort
+             .as_ref()
+@@ -381,17 +404,21 @@ impl SessionHeaderHistoryCell {
+ impl HistoryCell for SessionHeaderHistoryCell {
+     fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
+         let width = usize::from(width);
+-        let mut title = vec!["  ".into()];
+-        title.extend(codex_title(self.version));
+-        let mut lines = vec![
+-            Line::default(),
+-            Line::from(title),
+-            Line::from(vec![
+-                "     ".into(),
+-                self.format_directory(Some(width.saturating_sub(/*rhs*/ 5)))
+-                    .dim(),
+-            ]),
+-        ];
++        let mut lines = if crate::style::COMPACT_LAYOUT {
++            self.compact_header(width)
++        } else {
++            let mut title = vec!["  ".into()];
++            title.extend(codex_title(self.version));
++            vec![
++                Line::default(),
++                Line::from(title),
++                Line::from(vec![
++                    "     ".into(),
++                    self.format_directory(Some(width.saturating_sub(/*rhs*/ 5)))
++                        .dim(),
++                ]),
++            ]
++        };
+         if self.yolo_mode {
+             lines.push(Line::from(vec![
+                 "  permissions: ".dim(),
+diff --git a/codex-rs/tui/src/history_cell/session_transcript_tests.rs b/codex-rs/tui/src/history_cell/session_transcript_tests.rs
+index 264c768..752529c 100644
+--- a/codex-rs/tui/src/history_cell/session_transcript_tests.rs
++++ b/codex-rs/tui/src/history_cell/session_transcript_tests.rs
+@@ -1,6 +1,7 @@
+ //! Session information appears only once all older transcript pages are available.
+ 
+ use super::*;
++
+ use crate::pager_overlay::TranscriptHistoryState;
+ use crate::transcript_view::TranscriptView;
+ use crossterm::event::KeyModifiers;
+@@ -106,3 +107,44 @@ fn session_information_waits_for_older_pages_and_reappears_after_completion() {
+         ]
+     );
+ }
++
++#[test]
++fn compact_profile_session_header() {
++    if !crate::style::COMPACT_LAYOUT {
++        return;
++    }
++    let header = SessionHeaderHistoryCell::new(
++        "Fixture model".to_string(),
++        Some(ReasoningEffortConfig::Medium),
++        PathBuf::from("/work"),
++        "0.0.0",
++    )
++    .with_yolo_mode(true);
++    let render = |width| {
++        header
++            .display_lines(width)
++            .into_iter()
++            .map(|line| line.to_string())
++            .collect::<Vec<_>>()
++            .join("\n")
++    };
++    insta::assert_snapshot!(render(60), @r"
++     ▄▄▄ OpenAI Codex (v0.0.0)
++     █▖█ Fixture model · medium
++     ▀▀▀ /work
++      permissions: YOLO mode
++    ");
++    assert!(!render(18).contains('█'));
++    assert!(
++        header
++            .display_lines(18)
++            .iter()
++            .all(|line| line.width() <= 18)
++    );
++    assert!(
++        header
++            .raw_lines()
++            .iter()
++            .any(|line| line.to_string().contains("YOLO mode"))
++    );
++}
+diff --git a/codex-rs/tui/src/status_indicator_widget.rs b/codex-rs/tui/src/status_indicator_widget.rs
+index e3675ff..80b6722 100644
+--- a/codex-rs/tui/src/status_indicator_widget.rs
++++ b/codex-rs/tui/src/status_indicator_widget.rs
+@@ -309,11 +309,25 @@ impl StatusIndicator<'_> {
+             MotionMode::from_animations_enabled(row.animations_enabled && row.effects.progress);
+         let mut spans = Vec::with_capacity(5);
+         let mut label_columns = usize::from(width);
+-        if let Some(indicator) = activity_indicator(
+-            Some(self.timer.last_resume_at),
+-            progress,
+-            ReducedMotionIndicator::Hidden,
+-        ) {
++        let indicator = if crate::style::COMPACT_LAYOUT {
++            let glyph = if progress == MotionMode::Animated {
++                let phase = now
++                    .saturating_duration_since(self.timer.last_resume_at)
++                    .as_millis()
++                    / 400;
++                ["◇", "◈", "◆", "◈"][(phase % 4) as usize]
++            } else {
++                "◇"
++            };
++            Some(glyph.fg(crate::style::accent_color()))
++        } else {
++            activity_indicator(
++                Some(self.timer.last_resume_at),
++                progress,
++                ReducedMotionIndicator::Hidden,
++            )
++        };
++        if let Some(indicator) = indicator {
+             label_columns = label_columns.saturating_sub(indicator.width() + 1);
+             spans.push(indicator);
+             spans.push(" ".into());
+-- 
+2.56.0
+

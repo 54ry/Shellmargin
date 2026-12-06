@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+launcher=$(readlink -f -- "${BASH_SOURCE[0]}")
+source "${launcher%/*}/common"
+exec_stock "$@"

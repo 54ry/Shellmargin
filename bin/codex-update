@@ -1,0 +1,361 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+launcher=$(readlink -f -- "${BASH_SOURCE[0]}")
+bin_dir=${launcher%/*}
+project=${bin_dir%/*}
+source "$bin_dir/common"
+source "$bin_dir/lockfile"
+
+upstream=https://github.com/openai/codex.git
+api_root=https://api.github.com/repos/openai/codex
+initial_version=0.174.0
+initial_commit=2d42293d1d32079068f1e4ed8aa70fdbf146ec01
+repo="$state_dir/upstream.git"
+stage=
+worktree=
+incoming=
+
+die() { printf '%s\n' "$*" >&2; exit 1; }
+
+upstream_git() {
+    env -i HOME="$HOME" PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 git -c core.hooksPath=/dev/null -c protocol.ext.allow=never "$@"
+}
+
+cleanup() {
+    local result=$?
+    if [[ -n $worktree ]]; then
+        upstream_git -C "$repo" worktree remove --force "$worktree" >/dev/null 2>&1 || :
+    fi
+    if [[ -n $stage ]]; then
+        rm -rf -- "$stage"
+    fi
+    if [[ -n $incoming ]]; then
+        rm -rf -- "$incoming"
+    fi
+    if (( result != 0 )) && [[ -n ${log_file:-} ]]; then
+        printf 'Update failed (exit %s). See %s. Use codex-stock for the mise installation.\n' \
+            "$result" "$log_file" >&2
+        printf 'result=failed exit=%s\n' "$result" >> "$log_file"
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+api() {
+    curl --disable --proto '=https' --fail --silent --show-error \
+        --connect-timeout 10 --max-time 30 "$api_root/$1"
+}
+
+write_state() {
+    local name=$1 value=$2 temp
+    temp=$(mktemp "$state_dir/.${name}.XXXXXX")
+    printf '%s\n' "$value" > "$temp"
+    mv -fT -- "$temp" "$state_dir/$name"
+}
+
+notify_release() {
+    local version=$1 message
+    message="Codex $version is available upstream. Use codex-stock for the mise installation and update it through mise if needed."
+    printf '%s\n' "$message" >&2
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send 'Codex update available' "$message" >/dev/null 2>&1 || :
+    fi
+}
+
+check_latest() {
+    local release version
+    release=$(api releases/latest) || die 'Could not check the official GitHub release.'
+    version=$(jq -er '
+        select(.draft == false and .prerelease == false)
+        | .tag_name | capture("^rust-v(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)$").version
+    ' <<< "$release") || die 'GitHub returned an unexpected stable release.'
+    read_latest
+    if [[ -n $latest ]] && older_than "$version" "$latest"; then
+        die "GitHub reported $version after $latest was observed. Refusing a downgrade."
+    fi
+    if [[ $latest != "$version" ]]; then
+        write_state latest-stable "$version"
+        if [[ $current != stock ]] && older_than "${current%%_*}" "$version"; then
+            notify_release "$version"
+        fi
+    fi
+    latest=$version
+}
+
+verify_release() {
+    local version=$1 tag=$2 release ref object_type object_sha commit_record signature
+    release=$(api "releases/tags/$tag")
+    jq -e --arg tag "$tag" '
+        .tag_name == $tag and .draft == false and .prerelease == false
+        and (.immutable | type == "boolean")
+    ' <<< "$release" >/dev/null || die "Release metadata for $tag failed validation."
+    ref=$(api "git/ref/tags/$tag")
+    jq -e --arg ref "refs/tags/$tag" '.ref == $ref' <<< "$ref" >/dev/null
+    object_type=$(jq -er '.object.type' <<< "$ref")
+    object_sha=$(jq -er '.object.sha | select(test("^[a-f0-9]{40}$"))' <<< "$ref")
+    provenance=
+    if [[ $object_type == tag ]]; then
+        signature=$(api "git/tags/$object_sha")
+        jq -e --arg tag "$tag" --arg sha "$object_sha" \
+            '.sha == $sha and .tag == $tag and .object.type == "commit"' <<< "$signature" >/dev/null
+        commit=$(jq -er '.object.sha | select(test("^[a-f0-9]{40}$"))' <<< "$signature")
+        if jq -e '.verification.verified == true and .verification.reason == "valid"' \
+            <<< "$signature" >/dev/null; then
+            provenance=github-verified-tag
+        fi
+    elif [[ $object_type == commit ]]; then
+        commit=$object_sha
+    else
+        die "Unexpected object type for $tag."
+    fi
+    commit_record=$(api "commits/$commit")
+    jq -e --arg commit "$commit" '.sha == $commit' <<< "$commit_record" >/dev/null
+    if jq -e '.immutable' <<< "$release" >/dev/null; then
+        GH_PROMPT_DISABLED=1 gh release verify "$tag" --repo github.com/openai/codex >> "$log_file" 2>&1 \
+            || die "The release attestation for $tag could not be verified."
+        provenance=github-release-attestation
+    elif [[ -z $provenance ]] && jq -e '
+        .commit.verification.verified == true and .commit.verification.reason == "valid"
+    ' <<< "$commit_record" >/dev/null; then
+        provenance=github-verified-commit
+    fi
+    if [[ $version == "$initial_version" ]]; then
+        [[ $commit == "$initial_commit" ]] || die "The tag for $version no longer matches the reviewed commit."
+        provenance=${provenance:-pinned-upstream-commit}
+    fi
+    [[ -n $provenance ]] || die "No verified upstream signature or release attestation was available for $tag."
+    printf 'upstream=%s commit=%s provenance=%s\n' "$tag" "$commit" "$provenance" >> "$log_file"
+}
+
+check_scope() {
+    local path
+    local actual="$stage/changed-files"
+    upstream_git -C "$worktree" diff --cached --name-only -z --no-renames \
+        -- . ":(exclude)$lockfile_path" > "$actual"
+    local expected
+    expected=$(LC_ALL=C sort -u "$project/patches/paths")
+    local names
+    names=$(tr '\0' '\n' < "$actual" | LC_ALL=C sort)
+    [[ $names == "$expected" ]] || die 'The staged patch differs from the reviewed file list.'
+    while IFS= read -r -d '' path; do
+        case "$path" in
+            codex-rs/tui/src/bottom_pane/chat_composer.rs|\
+            codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs|\
+            codex-rs/tui/src/chatwidget/status_surfaces.rs|\
+            codex-rs/tui/src/history_cell/messages.rs|\
+            codex-rs/tui/src/history_cell/session.rs|\
+            codex-rs/tui/src/history_cell/session_transcript_tests.rs|\
+            codex-rs/tui/src/status_indicator_widget.rs|\
+            codex-rs/tui/src/style.rs) ;;
+            *) die "Patch outside the reviewed TUI scope at $path." ;;
+        esac
+        [[ -f "$worktree/$path" && ! -L "$worktree/$path" ]] || die "Invalid presentation file at $path."
+    done < "$actual"
+    [[ -z $(upstream_git -C "$worktree" diff --cached --summary --no-renames) ]] \
+        || die 'Patch changes file modes or adds or removes files.'
+    upstream_git -C "$worktree" diff --cached --check
+}
+
+cargo_run() {
+    local profile=$1
+    shift
+    local -a profile_env=()
+    if [[ $profile == compact ]]; then
+        profile_env=(CODEX_TUI_COMPACT=1)
+    fi
+    printf 'Running %s cargo %s\n' "$profile" "$*" | tee -a "$log_file"
+    (
+        cd "$worktree/codex-rs" || exit
+        env -i HOME="$HOME" PATH=/usr/bin:/bin TERM=dumb \
+            CARGO_HOME="$state_dir/cargo" CARGO_TARGET_DIR="$state_dir/target" \
+            INSTA_UPDATE=no "${profile_env[@]}" "$rustup_binary" run "$toolchain" cargo "$@"
+    ) >> "$log_file" 2>&1 || return $?
+    printf 'PASS %s cargo %s\n' "$profile" "$*" >> "$log_file"
+}
+
+promote() {
+    local id=$1 expected_digest actual_digest
+    [[ $id =~ $release_id_pattern && -x "$state_dir/releases/$id/codex" &&
+       -f "$state_dir/releases/$id/verified" ]] || die 'No verified build matches that release ID.'
+    if older_than "${id%%_*}" "$latest"; then
+        die "This build predates upstream $latest. Use codex-stock."
+    fi
+    expected_digest=$(sed -nE 's/^binary_sha256=([a-f0-9]{64})$/\1/p' "$state_dir/releases/$id/verified")
+    actual_digest=$(sha256sum -- "$state_dir/releases/$id/codex" | cut -d ' ' -f 1)
+    [[ $expected_digest == "$actual_digest" ]] || die 'The candidate binary no longer matches the verified build.'
+    [[ $current == "$id" ]] || write_state selection "$id $current"
+    printf 'Selected %s\n' "$id"
+}
+
+mode=${1:---update}
+case "$mode" in
+    --help|-h)
+        printf '%s\n' 'Usage: codex-update [--check | --stage | --review-lockfile | --activate ID | --rollback | --stock]' \
+            'Run without options to build and select an update after the first manual activation.'
+        exit 0 ;;
+    --activate) [[ $# == 2 ]] || die 'Supply one verified build ID.' ;;
+    --check|--stage|--review-lockfile|--rollback|--stock|--update) [[ $# -le 1 ]] || die 'Unexpected arguments.' ;;
+    *) die 'Unknown option. See codex-update --help.' ;;
+esac
+
+mkdir -p -- "$state_dir"
+exec 9>"$state_dir/update.lock"
+flock -n 9 || die 'Another Codex update is in progress.'
+read_selection
+case "$mode" in
+    --stock)
+        [[ $current == stock ]] || write_state selection "stock $current"
+        printf '%s\n' 'Selected mise Codex.'
+        exit 0 ;;
+    --rollback)
+        read_latest
+        if [[ $previous == stock || -z $latest ]] || older_than "${previous%%_*}" "$latest"; then
+            [[ $current == stock ]] || write_state selection "stock $current"
+            printf '%s\n' 'Selected mise Codex.'
+        else
+            promote "$previous"
+        fi
+        exit 0 ;;
+esac
+
+if [[ $mode == --check ]]; then
+    check_latest
+    printf 'Upstream stable version is %s.\n' "$latest"
+    exit 0
+fi
+if [[ $mode == --activate ]]; then
+    check_latest
+    promote "$2"
+    exit 0
+fi
+
+mkdir -p -- "$state_dir/logs" "$state_dir/releases"
+log_file=$(mktemp "$state_dir/logs/update-XXXXXXXX.log")
+printf 'Started at %s\n' "$(date -Iseconds)" > "$log_file"
+printf 'Update log %s\n' "$log_file"
+stock_version=$("$stock_command" --version | awk '/^codex-cli [0-9]+\.[0-9]+\.[0-9]+$/ {print $2}')
+[[ $stock_version =~ $version_pattern ]] || die 'Could not identify the stable mise Codex version.'
+printf 'installed_stock=%s\n' "$stock_version" >> "$log_file"
+check_latest
+version=$latest
+if [[ $current == stock && $previous == stock && ( $mode == --stage || $mode == --review-lockfile ) ]]; then
+    version=$stock_version
+fi
+tag=rust-v"$version"
+verify_release "$version" "$tag"
+
+stage=$(mktemp -d /tmp/codex-tui-update.XXXXXXXX)
+if [[ ! -d $repo ]]; then
+    incoming=$(mktemp -d "$state_dir/.upstream.XXXXXXXX")
+    upstream_git clone --bare --template= --depth=1 --single-branch --branch "$tag" \
+        -- "$upstream" "$incoming" >> "$log_file" 2>&1
+    mv -T -- "$incoming" "$repo"
+    incoming=
+fi
+upstream_git -C "$repo" fetch --depth=1 --no-tags -- "$upstream" "refs/tags/$tag" \
+    >> "$log_file" 2>&1
+fetched_commit=$(upstream_git -C "$repo" rev-parse 'FETCH_HEAD^{commit}')
+[[ $fetched_commit == "$commit" ]] || die "Git fetched a different commit for $tag."
+worktree="$stage/source"
+upstream_git -C "$repo" worktree add --detach -- "$worktree" "$commit" >> "$log_file" 2>&1
+
+toolchain=$(sed -nE 's/^channel[[:blank:]]*=[[:blank:]]*"([0-9]+\.[0-9]+\.[0-9]+)"[[:blank:]]*$/\1/p' \
+    "$worktree/codex-rs/rust-toolchain.toml")
+[[ $toolchain =~ $version_pattern && -f "$worktree/$lockfile_path" && ! -L "$worktree/$lockfile_path" ]] \
+    || die 'The selected release lacks the expected pinned toolchain or Cargo lockfile.'
+rustup_binary=$(type -P rustup) || die 'rustup is required to use the upstream toolchain.'
+if ! "$rustup_binary" run "$toolchain" cargo --version >> "$log_file" 2>&1; then
+    "$rustup_binary" toolchain install "$toolchain" --profile minimal --component clippy,rustfmt,rust-src \
+        >> "$log_file" 2>&1
+fi
+printf 'toolchain=%s\n' "$toolchain" >> "$log_file"
+if [[ $mode == --review-lockfile ]]; then
+    write_lockfile_review
+    exit 0
+fi
+use_reviewed_lockfile
+
+shopt -s nullglob
+series=("$project"/patches/*.patch)
+(( ${#series[@]} > 0 )) || die 'No reviewed patches were found.'
+mkdir -- "$stage/patches"
+cp -- "${series[@]}" "$stage/patches/"
+patches=("$stage"/patches/*.patch)
+patch_revision=$(cd "$stage/patches" && sha256sum -- ./*.patch | sha256sum | cut -d ' ' -f 1)
+input_revision=$(printf '%s\n' "$patch_revision" "$lockfile_digest" | sha256sum | cut -d ' ' -f 1)
+id="${version}_${commit}_${input_revision}"
+printf 'patch_revision=%s\nbuild_id=%s\n' "$patch_revision" "$id" >> "$log_file"
+printf 'lockfile_origin=%s\nlockfile_upstream_sha256=%s\nlockfile_sha256=%s\n' \
+    "$lockfile_origin" "$lockfile_base" "$lockfile_digest" >> "$log_file"
+
+if [[ ! -f "$state_dir/releases/$id/verified" || ! -x "$state_dir/releases/$id/codex" ]]; then
+    check_locked_resolution
+    cargo_run stock test --locked -p codex-tui --lib
+    cargo_run stock test --locked -p codex-cli
+    cargo_run stock test --locked -p codex-linux-sandbox
+    cargo_run stock build --locked --release -p codex-cli --bin codex
+    verify_frozen_lockfile
+    upstream_git -C "$worktree" diff --exit-code -- >> "$log_file"
+
+    candidate="$state_dir/target/release/codex"
+    [[ $("$candidate" --version) == "codex-cli $version" ]] || die 'The baseline binary reported an unexpected version.'
+    for command in exec resume mcp plugin; do
+        "$candidate" "$command" --help > "$stage/stock-$command-help"
+        if [[ $stock_version == "$version" ]]; then
+            "$stock_command" "$command" --help > "$stage/mise-help"
+            cmp -s "$stage/stock-$command-help" "$stage/mise-help" \
+                || die "Baseline command help differs from the installed official release for $command."
+        fi
+    done
+
+    for patch in "${patches[@]}"; do
+        upstream_git -C "$worktree" apply --index --check "$patch" >> "$log_file" 2>&1 \
+            || die "Patch conflict in ${patch##*/} for $tag."
+        upstream_git -C "$worktree" apply --index "$patch" >> "$log_file" 2>&1
+    done
+    check_scope
+    verify_frozen_lockfile
+    printf '%s\n' 'scope=passed' >> "$log_file"
+    cargo_run compact test --locked -p codex-tui --lib compact_profile
+    for snapshot in compact_profile_session_header compact_profile_composer_frame; do
+        rg -q "test .*::$snapshot \.\.\. ok$" "$log_file" \
+            || die "The candidate did not pass the expected $snapshot snapshot."
+    done
+    cargo_run compact build --locked --release -p codex-cli --bin codex
+
+    upstream_git -C "$worktree" diff --exit-code -- >> "$log_file"
+    check_scope
+    verify_frozen_lockfile
+    [[ $("$candidate" --version) == "codex-cli $version" ]] || die 'The binary reported an unexpected version.'
+    for command in exec resume mcp plugin; do
+        "$candidate" "$command" --help > "$stage/candidate-help"
+        cmp -s "$stage/candidate-help" "$stage/stock-$command-help" \
+            || die "Candidate command help differs from the locked baseline for $command."
+    done
+    printf '%s\n' 'PASS candidate version, command help and post-build scope' >> "$log_file"
+    incoming=$(mktemp -d "$state_dir/releases/.incoming.XXXXXXXX")
+    install -m 0555 -- "$candidate" "$incoming/codex"
+    binary_digest=$(sha256sum -- "$incoming/codex" | cut -d ' ' -f 1)
+    printf 'binary_sha256=%s\n' "$binary_digest" >> "$log_file"
+    printf 'result=passed\n' >> "$log_file"
+    cp -- "$log_file" "$incoming/verified"
+    mv -T -- "$incoming" "$state_dir/releases/$id"
+    incoming=
+else
+    printf '%s\n' 'result=passed (existing verified candidate reused)' >> "$log_file"
+fi
+
+printf 'Verified build %s at %s\n' "$id" "$state_dir/releases/$id/codex"
+if [[ $mode == --update && $current != stock && -f "$state_dir/releases/$current/verified" ]] &&
+    rg -Fxq "patch_revision=$patch_revision" "$state_dir/releases/$current/verified" &&
+    { [[ $lockfile_origin == upstream ]] ||
+      rg -Fxq "lockfile_sha256=$lockfile_digest" "$state_dir/releases/$current/verified"; }; then
+    check_latest
+    promote "$id"
+    printf 'promotion=%s\n' "$id" >> "$log_file"
+else
+    printf 'After visual and runtime review, run codex-update --activate %s.\n' "$id"
+fi

@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+launcher=$(readlink -f -- "${BASH_SOURCE[0]}")
+source "${launcher%/*}/common"
+
+read_selection
+if [[ $current != stock && -x "$state_dir/releases/$current/codex" &&
+      -f "$state_dir/releases/$current/verified" ]]; then
+    read_latest
+    if [[ -n $latest ]] && ! older_than "${current%%_*}" "$latest"; then
+        exec "$state_dir/releases/$current/codex" "$@"
+    fi
+    if [[ -n $latest && -t 2 ]]; then
+        printf 'Codex %s is available upstream. Launching mise Codex. Run codex-update for details.\n' "$latest" >&2
+    fi
+fi
+exec_stock "$@"

@@ -1,0 +1,72 @@
+# Lockfile changes require a reviewed Git patch and two SHA-256 digests for the exact commit.
+lockfile_path=codex-rs/Cargo.lock
+
+file_digest() {
+    sha256sum -- "$1" | cut -d ' ' -f 1
+}
+
+verify_frozen_lockfile() {
+    [[ $(file_digest "$worktree/$lockfile_path") == "$lockfile_digest" ]] \
+        || die 'Cargo.lock no longer matches the frozen resolution.'
+}
+
+use_reviewed_lockfile() {
+    local review="$project/lockfiles/$commit"
+    local -a hashes
+    lockfile_base=$(file_digest "$worktree/$lockfile_path")
+    lockfile_digest=$lockfile_base
+    lockfile_origin=upstream
+    if [[ ! -e $review.patch && ! -L $review.patch && ! -e $review.sha256 && ! -L $review.sha256 ]]; then
+        return
+    fi
+    [[ -f $review.patch && ! -L $review.patch && -f $review.sha256 && ! -L $review.sha256 ]] \
+        || die "The lockfile review pair for $commit is incomplete."
+    cp -- "$review.patch" "$stage/reviewed-lock.patch"
+    mapfile -t hashes < "$review.sha256"
+    [[ ${#hashes[@]} == 2 && ${hashes[0]} == "$lockfile_base" && ${hashes[1]} =~ ^[a-f0-9]{64}$ &&
+       ${hashes[1]} != "$lockfile_base" ]] \
+        || die "The lockfile review does not match the tagged Cargo.lock for $commit."
+    upstream_git -C "$worktree" apply --index --check "$stage/reviewed-lock.patch" \
+        || die "The reviewed lockfile patch for $commit no longer applies."
+    upstream_git -C "$worktree" apply --index "$stage/reviewed-lock.patch"
+    [[ $(upstream_git -C "$worktree" diff --cached --name-only --no-renames) == "$lockfile_path" &&
+       -z $(upstream_git -C "$worktree" diff --cached --summary --no-renames) &&
+       -f $worktree/$lockfile_path && ! -L $worktree/$lockfile_path ]] \
+        || die 'The reviewed patch must modify only the regular workspace lockfile.'
+    upstream_git -C "$worktree" diff --cached --check
+    lockfile_digest=${hashes[1]}
+    lockfile_origin=reviewed
+    verify_frozen_lockfile
+}
+
+check_locked_resolution() {
+    if ! cargo_run stock update --workspace --locked --offline; then
+        cargo_run stock update --workspace --locked \
+            || die 'Locked resolution failed. If Cargo reports stale lock data, run codex-update --review-lockfile.'
+    fi
+    verify_frozen_lockfile
+}
+
+write_lockfile_review() {
+    local base resolved review
+    base=$(file_digest "$worktree/$lockfile_path")
+    if ! cargo_run stock update --workspace --offline; then
+        upstream_git -C "$worktree" restore --worktree -- "$lockfile_path"
+        cargo_run stock update --workspace
+    fi
+    resolved=$(file_digest "$worktree/$lockfile_path")
+    if [[ $base == "$resolved" ]]; then
+        printf '%s\n' 'The upstream lockfile already resolves. No review patch is needed.'
+        return
+    fi
+    [[ $(upstream_git -C "$worktree" diff --name-only --no-renames) == "$lockfile_path" ]] \
+        || die 'Cargo changed a tracked file outside the workspace lockfile.'
+    lockfile_digest=$resolved
+    check_locked_resolution
+    mkdir -p -- "$state_dir/lock-reviews"
+    review=$(mktemp -d "$state_dir/lock-reviews/$commit.XXXXXXXX")
+    upstream_git -C "$worktree" diff --no-ext-diff -- "$lockfile_path" > "$review/$commit.patch"
+    printf '%s\n' "$base" "$resolved" > "$review/$commit.sha256"
+    printf 'Review candidate only. Inspect the full patch and both digests in %s\n' "$review"
+    printf 'lockfile_review=%s result=review-only\n' "$review" >> "$log_file"
+}

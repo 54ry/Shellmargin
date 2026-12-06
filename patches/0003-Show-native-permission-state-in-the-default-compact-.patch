@@ -1,0 +1,31 @@
+From 966bb4f26f949d74dfa5f8dde02ac69568c305a3 Mon Sep 17 00:00:00 2001
+From: Codex TUI <codex-tui@localhost>
+Date: Sat, 5 Dec 2026 22:43:17 -0500
+Subject: [PATCH] Show native permission state in the default compact footer
+
+---
+ codex-rs/tui/src/chatwidget/status_surfaces.rs | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/codex-rs/tui/src/chatwidget/status_surfaces.rs b/codex-rs/tui/src/chatwidget/status_surfaces.rs
+index 5844772..dedb1c6 100644
+--- a/codex-rs/tui/src/chatwidget/status_surfaces.rs
++++ b/codex-rs/tui/src/chatwidget/status_surfaces.rs
+@@ -456,9 +456,11 @@ impl ChatWidget {
+             .status_line
+             .clone()
+             .unwrap_or_else(|| {
+-                DEFAULT_STATUS_LINE_ITEMS
+-                    .iter()
+-                    .map(ToString::to_string)
++                crate::style::COMPACT_LAYOUT
++                    .then_some("permissions")
++                    .into_iter()
++                    .chain(DEFAULT_STATUS_LINE_ITEMS)
++                    .map(str::to_owned)
+                     .collect()
+             })
+     }
+-- 
+2.56.0
+

@@ -1,0 +1,38 @@
+# Shared by the launchers and updater. This file is sourced.
+state_dir=${CODEX_TUI_DATA_DIR:-${XDG_DATA_HOME:-"$HOME/.local/share"}/codex-tui}
+mise_installs=${MISE_DATA_DIR:-${XDG_DATA_HOME:-"$HOME/.local/share"}/mise}/installs/codex
+stock_command="$mise_installs/global/bin/codex"
+if [[ ! -x $stock_command ]]; then
+    stock_command="$mise_installs/latest/bin/codex"
+fi
+release_id_pattern='^[0-9]+\.[0-9]+\.[0-9]+_[0-9a-f]{40}_[0-9a-f]{64}$'
+version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
+
+read_selection() {
+    current=stock previous=stock
+    if [[ -f "$state_dir/selection" ]]; then
+        read -r current previous < "$state_dir/selection" || :
+        [[ $current == stock || $current =~ $release_id_pattern ]] || current=stock
+        [[ $previous == stock || $previous =~ $release_id_pattern ]] || previous=stock
+    fi
+}
+
+older_than() {
+    [[ $1 != "$2" && "$(printf '%s\n' "$1" "$2" | LC_ALL=C sort -V | head -n 1)" == "$1" ]]
+}
+
+read_latest() {
+    latest=
+    if [[ -f "$state_dir/latest-stable" ]]; then
+        read -r latest < "$state_dir/latest-stable" || :
+        [[ $latest =~ $version_pattern ]] || latest=
+    fi
+}
+
+exec_stock() {
+    if [[ ! -x $stock_command ]]; then
+        printf '%s\n' "The mise Codex binary is missing at $stock_command." >&2
+        exit 127
+    fi
+    exec "$stock_command" "$@"
+}
