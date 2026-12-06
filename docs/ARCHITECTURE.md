@@ -1,6 +1,6 @@
 # Architecture and update pipeline
 
-This project patches the native Rust TUI in OpenAI Codex. The source baseline is release `rust-v0.174.0`, commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`. That version matches the installed mise Codex. The pinned Rust toolchain is `1.99.1`. The reference is Claude Code 2.1.337 in Ghostty. [Official Codex release](https://github.com/openai/codex/releases/tag/rust-v0.174.0) · [Upstream build instructions](https://github.com/openai/codex/blob/2d42293d1d32079068f1e4ed8aa70fdbf146ec01/docs/install.md)
+Claude-Style-Codex patches the native Rust TUI in OpenAI Codex. The source baseline is release `rust-v0.174.0`, commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`. That version matches the installed mise Codex. The pinned Rust toolchain is `1.99.1`. The reference is Claude Code 2.1.337 in Ghostty. [Official Codex release](https://github.com/openai/codex/releases/tag/rust-v0.174.0) · [Upstream build instructions](https://github.com/openai/codex/blob/2d42293d1d32079068f1e4ed8aa70fdbf146ec01/docs/install.md)
 
 ## Architecture
 
@@ -60,7 +60,9 @@ systemctl --user enable --now codex-tui-check.timer
 
 ## Build environment
 
-`cargo_run` starts Cargo with `env -i` and only these settings: `CARGO_HOME` and `CARGO_TARGET_DIR` under `~/.local/share/codex-tui`, `RUST_MIN_STACK=8388608` (upstream CI and `justfile` value), `CARGO_INCREMENTAL=0`, `CARGO_BUILD_JOBS` (CPU count minus two, or `CODEX_TUI_BUILD_JOBS`), and the pinned V8 variables below. Stdin is `/dev/null`. The source worktrees live at the fixed persistent path `~/.local/share/codex-tui/stage/` rather than tmpfs `/tmp`; a fixed path keeps Cargo's workspace package IDs stable, so `target/` does not collect one copy per run. Registry crates are compiled once and shared by the stock and compact builds.
+`cargo_run` starts Cargo with a cleared environment, the pinned Rust toolchain, an 8 MiB test stack, and stdin from `/dev/null`. `CARGO_HOME` and `CARGO_TARGET_DIR` live under `~/.local/share/codex-tui`. Incremental builds are disabled. `CODEX_TUI_BUILD_JOBS` overrides the default parallelism of the CPU count minus two on hosts with more than four CPUs. The fixed source worktree paths under `~/.local/share/codex-tui/stage/` keep Cargo's workspace package IDs stable across runs.
+
+Cargo normally uses a disk-backed `TMPDIR` under `/var/tmp` because the CLI daemon tests copy a large debug binary. The Linux sandbox suite uses a separate directory under `/tmp`, where upstream's workspace sandbox expects its temporary fixtures to be writable.
 
 The `v8` crate otherwise downloads an unpinned static library at build time. As upstream's `setup-rusty-v8` action does, the updater reads the `v8` version from the lockfile, downloads `librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.a.gz`, its binding and its manifest from the `rusty-v8-v<version>` release of `openai/codex`, and checks all three against the checksum files in the verified source tree (`third_party/v8/`). They are cached in `~/.local/share/codex-tui/v8/<version>/` and re-verified on every run. `RUSTY_V8_ARCHIVE_SHA256` makes the build script verify the archive again. A release without those checksum files stops the update.
 

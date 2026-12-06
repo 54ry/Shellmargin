@@ -1,19 +1,19 @@
-# Codex Refined
+# Claude-Style-Codex
 
-A Claude-inspired native terminal interface for OpenAI Codex, with upstream-compatible Rust patches, security-preserving customization, reproducible dependency resolution, regression testing and fail-safe updates.
+A Claude-inspired terminal interface for OpenAI Codex, built with presentation-only Rust patches and verified against upstream releases.
 
-> **Unofficial project.** Codex Refined is developed independently on top of [OpenAI Codex](https://github.com/openai/codex) (Apache-2.0). It is not affiliated with or endorsed by OpenAI or Anthropic. It contains no Claude Code source code or assets; the layout was implemented independently in Codex's own Rust TUI.
+> **Unofficial project.** Claude-Style-Codex is independently developed and is unaffiliated with OpenAI or Anthropic. The layout was implemented in Codex’s Rust TUI with original assets. [OpenAI Codex](https://github.com/openai/codex) is licensed under Apache-2.0.
 
-Codex Refined does not fork or wrap Codex. It keeps a small series of presentation-only patches against the exact upstream release, builds them with the release's own pinned toolchain and locked dependencies, tests them, and installs the result beside the official binary, which always remains available.
+The updater applies the patch series to the exact upstream release, builds with its pinned Rust toolchain and locked dependencies, and stages the tested result beside the official mise binary. Use `codex-stock` to run the official binary at any time.
 
-**Status:** pre-release. The patches build and run, and a debug preview is in daily use. A release-verified binary has not been activated yet. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
+**Pre-release.** A debug preview is in use. See the [verification record](docs/VERIFICATION.md) for release and activation status.
 
 ## Before and after
 
 Codex 0.174.0, 100×30, idle (blank rows condensed).
 
 ```text
-STOCK                                          CODEX REFINED
+STOCK                                          CLAUDE-STYLE-CODEX
   >_ OpenAI Codex (v0.174.0)                    ▄█████▄   OpenAI Codex v0.174.0
      ~/projects/demo                           ██▄▀█████  GPT-6.2-Sol with high effort · [plan redacted]
                                                ▀█▄██▄▄▄▀  ~/projects/demo
@@ -104,19 +104,19 @@ Other Linux distributions may work but are untested. macOS and Windows are not s
 Requirements: Codex installed through mise, `rustup`, `git`, `curl`, `jq`, `rg`, `gh` (for release attestations), `flock`, and about 30 GB of free disk for the build cache.
 
 ```bash
-git clone git@github.com:54ry/codex-refined.git
-cd codex-refined
-./install.sh              # links codex, codex-stock, codex-update into ~/.local/bin; refuses to replace other commands
-codex-update --stage      # verifies, tests and builds a candidate; prints its build ID
+git clone https://github.com/54ry/Claude-Style-Codex.git
+cd Claude-Style-Codex
+./install.sh              # links codex, codex-stock and codex-update into ~/.local/bin
+codex-update --stage      # verifies, tests and builds a candidate and prints its build ID
 ```
 
 ## Usage
 
 | Command | Purpose |
 | --- | --- |
-| `codex` | Selected verified Codex Refined build, otherwise official mise Codex |
+| `codex` | Selected verified Claude-Style-Codex build, with official mise Codex as the fallback |
 | `codex-stock` | Official mise Codex, always |
-| `codex-preview` | Unverified preview build, for trying changes |
+| `./bin/codex-preview` | Run a locally prepared, unverified debug preview |
 | `codex-update --check` | Record the latest stable upstream release |
 | `codex-update --stage` | Build and verify a candidate without selecting it |
 | `codex-update --activate ID` | Select a verified candidate (after your review) |
@@ -127,10 +127,10 @@ codex-update --stage      # verifies, tests and builds a candidate; prints its b
 
 ### Activation, updates and rollback
 
-1. `codex-update --stage`, then run the printed candidate path directly and review it (startup, a conversation, an approval, resize).
-2. `codex-update --activate <BUILD_ID>`, then `./install.sh --bash` so interactive Bash prefers the launcher over mise's wrapper. Open a new shell.
-3. Updates: update the official package with mise as usual, then run `codex-update`. A patch conflict, unexplained lockfile change, failed test or missing provenance stops the update, and `codex` keeps working through the official binary.
-4. Rollback: `codex-update --rollback` or `codex-update --stock`; both take effect immediately.
+1. Run `codex-update --stage`. Open the printed candidate path directly in Ghostty and review startup, a conversation, an approval prompt and terminal resizing.
+2. Run `codex-update --activate BUILD_ID` with the printed ID. Run `./install.sh --bash` so interactive Bash prefers the launcher over mise's wrapper. Open a new Bash shell and check `type -a codex` and `codex --version`.
+3. Update the official package with mise as usual, then run `codex-update`. A patch conflict, unexplained lockfile change, failed test or missing provenance stops promotion. The launcher uses the official binary if the selected build is stale.
+4. Run `codex-update --rollback` to select the previous verified build when it is current. Run `codex-update --stock` to select the official binary immediately.
 
 ## Regression testing
 
@@ -153,4 +153,4 @@ See [ROADMAP.md](ROADMAP.md) for planned work (portable installer, more platform
 
 ## Attribution
 
-Codex Refined builds on [OpenAI Codex](https://github.com/openai/codex), Copyright 2025 OpenAI, licensed under the Apache License 2.0. The patches in `patches/` modify OpenAI Codex source files and are distributed under the same license. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The visual direction is inspired by Claude Code; Claude and Claude Code are trademarks of Anthropic. OpenAI and Codex are trademarks of OpenAI.
+Claude-Style-Codex builds on OpenAI Codex, Copyright 2025 OpenAI, licensed under Apache-2.0. The patches in `patches/` modify OpenAI Codex source files and use the same license. Claude and Claude Code are trademarks of Anthropic. OpenAI and Codex are trademarks of OpenAI. [OpenAI Codex](https://github.com/openai/codex) · [LICENSE](LICENSE) · [NOTICE](NOTICE)

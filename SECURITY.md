@@ -2,7 +2,7 @@
 
 ## Scope
 
-Codex Refined changes only how the Codex terminal UI renders. Security-relevant behaviour (authentication, sandboxing, approvals, tool execution, network access) is upstream OpenAI Codex code and must stay unmodified.
+Claude-Style-Codex changes only how the Codex terminal UI renders. Security-relevant behaviour (authentication, sandboxing, approvals, tool execution, network access) is upstream OpenAI Codex code and must stay unmodified.
 
 Report vulnerabilities in upstream Codex to OpenAI as described in the [upstream security policy](https://github.com/openai/codex/security). Report problems in this repository's patches, launchers or updater privately through GitHub's "Report a vulnerability" on this repository. Do not open a public issue.
 

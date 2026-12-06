@@ -1,6 +1,6 @@
 # Contributing
 
-Codex Refined is a small patch series, not a fork. Keep it that way.
+Claude-Style-Codex maintains a small presentation-only patch series for OpenAI Codex.
 
 ## Rules
 
@@ -16,11 +16,11 @@ Codex Refined is a small patch series, not a fork. Keep it that way.
 # a scratch worktree of the pinned release with the series applied
 git -C ~/.local/share/codex-tui/upstream.git worktree add --detach /path/to/work <commit>
 cd /path/to/work
-git apply --index /path/to/codex-refined/lockfiles/<commit>.patch && git commit -qm lockfile
-git am /path/to/codex-refined/patches/*.patch
+git apply --index /path/to/Claude-Style-Codex/lockfiles/<commit>.patch && git commit -qm lockfile
+git am /path/to/Claude-Style-Codex/patches/*.patch
 # edit, then
 CODEX_TUI_COMPACT=1 RUST_MIN_STACK=8388608 cargo test --locked -p codex-tui --lib compact_profile
-git format-patch --zero-commit -o /path/to/codex-refined/patches <base>..HEAD
+git format-patch --zero-commit -o /path/to/Claude-Style-Codex/patches <base>..HEAD
 ```
 
 Before opening a pull request run:

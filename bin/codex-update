@@ -46,6 +46,9 @@ cleanup() {
     if [[ -n ${test_tmp:-} ]]; then
         rm -rf -- "$test_tmp"
     fi
+    if [[ -n ${sandbox_test_tmp:-} ]]; then
+        rm -rf -- "$sandbox_test_tmp"
+    fi
     if (( result != 0 )) && [[ -n ${log_file:-} ]]; then
         printf 'Update failed (exit %s). See %s. Use codex-stock for the mise installation.\n' \
             "$result" "$log_file" >&2
@@ -430,7 +433,10 @@ if [[ ! -f "$state_dir/releases/$id/verified" || ! -x "$state_dir/releases/$id/c
     [[ $(file_digest "$worktree/$lockfile_path") == "$lockfile_base" ]] || die 'Cargo changed the upstream lockfile.'
     cargo_test stock --locked -p codex-tui --lib
     cargo_test stock --locked -p codex-cli
-    cargo_test stock --locked -p codex-linux-sandbox
+    # The sandbox fixtures change a TMPDIR symlink and write to its sibling.
+    # Upstream makes /tmp writable for this test, so both paths must be there.
+    sandbox_test_tmp=$(mktemp -d /tmp/codex-refined.XXXXXXXX)
+    test_tmp="$sandbox_test_tmp" cargo_test stock --locked -p codex-linux-sandbox
     for patch in "${patches[@]}"; do
         upstream_git -C "$worktree" apply --index --check "$patch" >> "$log_file" 2>&1 \
             || die "Patch conflict in ${patch##*/} for $tag."

@@ -18,11 +18,12 @@ grep -q 'RUST_MIN_STACK=8388608' "$updater" || fail 'cargo_run lacks RUST_MIN_ST
 
 # Builds stay on persistent storage, never tmpfs /tmp.
 grep -q 'stage="$state_dir/stage"' "$updater" || fail 'stage is not under the state directory'
-! grep -q 'mktemp -d /tmp' "$updater" || fail 'updater still stages in /tmp'
 
 # Test TMPDIR: disk-backed and outside $HOME (snapshots substitute temp project paths).
 grep -q 'test_tmp=$(mktemp -d /var/tmp/codex-refined.XXXXXXXX)' "$updater" || fail 'test TMPDIR is not under /var/tmp'
 grep -q 'TMPDIR="$test_tmp"' "$updater" || fail 'cargo_run does not use the test TMPDIR'
+grep -Fxq '    sandbox_test_tmp=$(mktemp -d /tmp/codex-refined.XXXXXXXX)' "$updater" || fail 'sandbox fixtures are not under /tmp'
+grep -Fxq '    test_tmp="$sandbox_test_tmp" cargo_test stock --locked -p codex-linux-sandbox' "$updater" || fail 'sandbox tests do not use their own TMPDIR'
 
 # Cargo must not inherit the terminal.
 grep -q ') < /dev/null 2>&1 | tee' "$updater" || fail 'cargo_run does not detach stdin'

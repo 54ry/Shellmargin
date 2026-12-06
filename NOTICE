@@ -1,4 +1,4 @@
-Codex Refined
+Claude-Style-Codex
 Unofficial patches and tooling for OpenAI Codex.
 
 This project contains patches that modify source files of OpenAI Codex
@@ -15,5 +15,5 @@ This project contains patches that modify source files of OpenAI Codex
 The files in patches/ state which upstream files they modify. Builds produced by
 codex-update are modified versions of OpenAI Codex.
 
-Codex Refined is not affiliated with or endorsed by OpenAI or Anthropic. It contains
+Claude-Style-Codex is not affiliated with or endorsed by OpenAI or Anthropic. It contains
 no Claude Code source code or assets.
