@@ -39,7 +39,8 @@ jobs:
       - name: Apply reviewed lockfile and patch series
         run: |
           cd upstream
-          read -r base frozen < <(tr '\n' ' ' < "../refined/lockfiles/$COMMIT.sha256")
+          base=$(sed -n 1p "../refined/lockfiles/$COMMIT.sha256")
+          frozen=$(sed -n 2p "../refined/lockfiles/$COMMIT.sha256")
           test "$(sha256sum codex-rs/Cargo.lock | cut -d' ' -f1)" = "$base"
           git apply --index "../refined/lockfiles/$COMMIT.patch"
           test "$(sha256sum codex-rs/Cargo.lock | cut -d' ' -f1)" = "$frozen"
