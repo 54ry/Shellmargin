@@ -2,7 +2,7 @@
 
 ## Install
 
-The experimental source distribution targets Linux x86-64 with glibc. Required tools are Bash, GNU coreutils and findutils, util-linux (`flock`), Git, curl, jq, ripgrep, rustup, a C and C++ toolchain, Clang and libclang, CMake, pkg-config, Make, Perl, protoc and binutils. Install OpenSSL development headers and a working system Bubblewrap with unprivileged user namespaces. Install these through your distribution's package manager. Allow roughly 70 GiB of disk space for a full build and test run. The ordinary build skips the maintainer's Rust test suites and needs less space. Cold build size and timing on other distributions are unverified.
+The experimental source distribution targets Linux x86-64 with glibc. Required tools are Bash, GNU coreutils and findutils, util-linux (`flock`), Git, curl, jq, ripgrep, rustup, a C and C++ toolchain, Clang and libclang, CMake, pkg-config, Make, Perl, protoc and binutils. Install OpenSSL and ALSA development headers, libcap development files, and a working system Bubblewrap with unprivileged user namespaces. Install these through your distribution's package manager. Allow roughly 70 GiB of disk space for a full build and test run. The ordinary build skips the maintainer's Rust test suites and needs less space. Cold build size and timing on other distributions are unverified.
 
 Review a trusted project checkout and run `./install.sh`. It makes links in `~/.local/bin` and preserves any existing `codex` entry. The checkout must stay at its installed location. If the directory is absent from your `PATH`, use the full paths shown in the README or add it yourself. Run `codex-update` to build and select the reviewed source, then `codex-tui` to launch it.
 

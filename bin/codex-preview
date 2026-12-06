@@ -4,8 +4,8 @@ set -euo pipefail
 launcher=$(readlink -f -- "${BASH_SOURCE[0]}")
 source "${launcher%/*}/common"
 preview="$state_dir/preview/codex"
-[[ -x $preview && -f $state_dir/preview/codex.sha256 ]] || { printf '%s\n' 'No preview build is installed.' >&2; exit 127; }
+[[ -x $preview ]] && regular_file "$preview" && regular_file "$state_dir/preview/codex.sha256" || { printf '%s\n' 'No preview build is installed.' >&2; exit 127; }
 read -r expected < "$state_dir/preview/codex.sha256"
-[[ $(sha256sum -- "$preview" | cut -d ' ' -f 1) == "$expected" ]] \
+[[ $expected =~ ^[0-9a-f]{64}$ && $(file_digest "$preview") == "$expected" ]] \
     || { printf '%s\n' 'The preview binary does not match its recorded checksum.' >&2; exit 1; }
 exec "$preview" "$@"

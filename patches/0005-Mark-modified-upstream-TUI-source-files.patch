@@ -4,80 +4,62 @@ diff --git i/codex-rs/tui/src/bottom_pane/chat_composer.rs w/codex-rs/tui/src/bo
 index 5ebf237..9ad3368 100644
 --- i/codex-rs/tui/src/bottom_pane/chat_composer.rs
 +++ w/codex-rs/tui/src/bottom_pane/chat_composer.rs
-@@ -1,3 +1,4 @@
+@@ -1 +1,2 @@
 +// Modified for the Claude-Style-Codex compact interface.
  //! The chat composer is the bottom-pane text input state machine.
- //! Rich registers retain original payloads across draft clears and composer replacement;
- //! only the live register transfers, not undo or repeat history. Copies receive fresh IDs and labels
 diff --git i/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs w/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
 index 954d30d..6686dd2 100644
 --- i/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
 +++ w/codex-rs/tui/src/bottom_pane/chat_composer/snapshot_tests.rs
-@@ -1,3 +1,4 @@
+@@ -1 +1,2 @@
 +// Modified for the Claude-Style-Codex compact interface.
  //! Snapshot coverage for draft text, plugin mentions, shortcuts, and live voice controls.
- 
- use super::render_compact_composer_frame;
 diff --git i/codex-rs/tui/src/chatwidget/status_surfaces.rs w/codex-rs/tui/src/chatwidget/status_surfaces.rs
 index dedb1c6..87b196b 100644
 --- i/codex-rs/tui/src/chatwidget/status_surfaces.rs
 +++ w/codex-rs/tui/src/chatwidget/status_surfaces.rs
-@@ -1,3 +1,4 @@
+@@ -1 +1,2 @@
 +// Modified for the Claude-Style-Codex compact interface.
  //! Status-line and terminal-title rendering helpers for `ChatWidget`.
- //!
- //! Keeping this logic in a focused submodule makes the additive title/status
 diff --git i/codex-rs/tui/src/empty_state_animation.rs w/codex-rs/tui/src/empty_state_animation.rs
 index db43e64..72e643c 100644
 --- i/codex-rs/tui/src/empty_state_animation.rs
 +++ w/codex-rs/tui/src/empty_state_animation.rs
-@@ -1,3 +1,4 @@
+@@ -1 +1,2 @@
 +// Modified for the Claude-Style-Codex compact interface.
  //! The blossom welcome animation for onboarding, with a full-color final pose.
- //! Visible time pauses while hidden. Fresh conversations start settled and can replay on a click.
- 
 diff --git i/codex-rs/tui/src/history_cell/messages.rs w/codex-rs/tui/src/history_cell/messages.rs
 index 61129c6..1028081 100644
 --- i/codex-rs/tui/src/history_cell/messages.rs
 +++ w/codex-rs/tui/src/history_cell/messages.rs
-@@ -1,3 +1,4 @@
+@@ -1 +1,2 @@
 +// Modified for the Claude-Style-Codex compact interface.
  //! User, assistant, reasoning, and streaming message history cells.
- //! Completed reasoning is retained in the expanded transcript, not compact scrollback.
- 
 diff --git i/codex-rs/tui/src/history_cell/session.rs w/codex-rs/tui/src/history_cell/session.rs
 index e4010aa..4a0b518 100644
 --- i/codex-rs/tui/src/history_cell/session.rs
 +++ w/codex-rs/tui/src/history_cell/session.rs
-@@ -1,3 +1,4 @@
+@@ -1 +1,2 @@
 +// Modified for the Claude-Style-Codex compact interface.
  //! Session headers, onboarding guidance, and transcript cards.
- 
- use super::*;
 diff --git i/codex-rs/tui/src/history_cell/session_transcript_tests.rs w/codex-rs/tui/src/history_cell/session_transcript_tests.rs
 index 8cd5098..f41b2d5 100644
 --- i/codex-rs/tui/src/history_cell/session_transcript_tests.rs
 +++ w/codex-rs/tui/src/history_cell/session_transcript_tests.rs
-@@ -1,3 +1,4 @@
+@@ -1 +1,2 @@
 +// Modified for the Claude-Style-Codex compact interface.
  //! Session information appears only once all older transcript pages are available.
- 
- use super::*;
 diff --git i/codex-rs/tui/src/status_indicator_widget.rs w/codex-rs/tui/src/status_indicator_widget.rs
 index 80b6722..d157452 100644
 --- i/codex-rs/tui/src/status_indicator_widget.rs
 +++ w/codex-rs/tui/src/status_indicator_widget.rs
-@@ -1,3 +1,4 @@
+@@ -1 +1,2 @@
 +// Modified for the Claude-Style-Codex compact interface.
  //! A live task status row rendered above the composer while the agent is busy.
- //!
- //! The row renders a separately owned clock, the optional interrupt hint, and short inline
 diff --git i/codex-rs/tui/src/style.rs w/codex-rs/tui/src/style.rs
 index 5dfaf2b..c16cc26 100644
 --- i/codex-rs/tui/src/style.rs
 +++ w/codex-rs/tui/src/style.rs
-@@ -1,3 +1,4 @@
+@@ -1 +1,2 @@
 +// Modified for the Claude-Style-Codex compact interface.
  //! Shared TUI colors and semantic styles, including the picker and transcript accent.
- //! Informative accents meet minimum contrast on known backgrounds and supported palettes.
- 
