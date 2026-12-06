@@ -293,15 +293,20 @@ setup_rusty_v8() {
 }
 
 promote() {
-    local id=$1 expected_digest actual_digest
-    [[ $id =~ $release_id_pattern && -x "$state_dir/releases/$id/codex" &&
-       -f "$state_dir/releases/$id/verified" ]] || die 'No verified build matches that release ID.'
+    local id=$1 directory="$state_dir/releases/$1" expected_digest actual_digest helper
+    [[ $id =~ $release_id_pattern ]] && candidate_complete "$directory" \
+        || die 'No complete verified build matches that release ID.'
     if older_than "${id%%_*}" "$latest"; then
         die "This build predates upstream $latest. Use codex-stock."
     fi
-    expected_digest=$(sed -nE 's/^binary_sha256=([a-f0-9]{64})$/\1/p' "$state_dir/releases/$id/verified")
-    actual_digest=$(sha256sum -- "$state_dir/releases/$id/codex" | cut -d ' ' -f 1)
+    expected_digest=$(sed -nE 's/^binary_sha256=([a-f0-9]{64})$/\1/p' "$directory/verified")
+    actual_digest=$(file_digest "$directory/codex")
     [[ $expected_digest == "$actual_digest" ]] || die 'The candidate binary no longer matches the verified build.'
+    for helper in "${runtime_helpers[@]}"; do
+        expected_digest=$(sed -nE "s/^helper_sha256_${helper}=([a-f0-9]{64})$/\1/p" "$directory/verified")
+        [[ $expected_digest == "$(file_digest "$directory/$helper")" ]] \
+            || die "The runtime helper $helper no longer matches the verified build."
+    done
     [[ $current == "$id" ]] || write_state selection "$id $current"
     printf 'Selected %s\n' "$id"
 }
@@ -359,6 +364,13 @@ check_latest
 version=$latest
 if [[ $current == stock && $previous == stock && ( $mode == --stage || $mode == --review-lockfile ) ]]; then
     version=$stock_version
+fi
+if [[ $mode != --review-lockfile ]]; then
+    [[ $version == "$stock_version" ]] || die "Install mise Codex $version before staging its runtime helpers."
+    stock_bin=$(dirname -- "$(readlink -f -- "$stock_command")")
+    [[ $("$stock_bin/codex" --version) == "codex-cli $version" &&
+       $("$stock_bin/codex-exec-server" --version) == "codex-exec-server $version" &&
+       -x "$stock_bin/codex-code-mode-host" ]] || die 'The matching mise runtime helpers are missing.'
 fi
 tag=rust-v"$version"
 verify_release "$version" "$tag"
@@ -423,7 +435,8 @@ printf 'patch_revision=%s\npipeline_revision=%s\nbuild_id=%s\n' "$patch_revision
 printf 'lockfile_origin=%s\nlockfile_upstream_sha256=%s\nlockfile_sha256=%s\n' \
     "$lockfile_origin" "$lockfile_base" "$lockfile_digest" >> "$log_file"
 
-if [[ ! -f "$state_dir/releases/$id/verified" || ! -x "$state_dir/releases/$id/codex" ]]; then
+if ! candidate_complete "$state_dir/releases/$id"; then
+    [[ ! -e "$state_dir/releases/$id" ]] || die "The existing build $id is incomplete. Move its directory aside before restaging."
     # Tests: upstream CI configuration (see setup_test_tree).
     release_worktree=$worktree
     setup_test_tree
@@ -490,6 +503,10 @@ if [[ ! -f "$state_dir/releases/$id/verified" || ! -x "$state_dir/releases/$id/c
     printf '%s\n' 'PASS candidate version, command help and post-build scope' >> "$log_file"
     incoming=$(mktemp -d "$state_dir/releases/.incoming.XXXXXXXX")
     install -m 0555 -- "$candidate" "$incoming/codex"
+    for helper in "${runtime_helpers[@]}"; do
+        install -m 0555 -- "$stock_bin/$helper" "$incoming/$helper"
+        printf 'helper_sha256_%s=%s\n' "$helper" "$(file_digest "$incoming/$helper")" >> "$log_file"
+    done
     binary_digest=$(sha256sum -- "$incoming/codex" | cut -d ' ' -f 1)
     printf 'binary_sha256=%s\n' "$binary_digest" >> "$log_file"
     printf 'result=passed\n' >> "$log_file"

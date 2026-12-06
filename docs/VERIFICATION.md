@@ -1,52 +1,31 @@
 # Verification record
 
-Baseline: OpenAI Codex `rust-v0.174.0` (`2d42293d1d32079068f1e4ed8aa70fdbf146ec01`), Rust 1.99.1, Arch Linux (Omarchy), x86_64, Ghostty. Status as of 2026-12-06. "Passed" means the check ran on this machine and passed; nothing below is inferred.
+Verified on 2026-12-06 using Arch Linux x86-64, Ghostty, mise Codex 0.174.0 and the upstream Rust 1.99.1 toolchain. Upstream tag `rust-v0.174.0` resolves to `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`.
 
-## Passed
+## Release staging
 
-| Area | Check | Evidence |
-| --- | --- | --- |
-| Provenance | Release tag resolves to the pinned commit; fetched commit matches | updater log `upstream=… provenance=pinned-upstream-commit` |
-| Lockfile | Upstream `Cargo.lock` resolves `--locked --offline` in the test configuration; reviewed lockfile resolves `--locked --offline` for release builds | updater logs |
-| V8 | Prebuilt `rusty_v8` 152.2.0 archive, binding and manifest match the release tree's `third_party/v8` checksums | `v8=152.2.0 archive_sha256=b3b490f2…` |
-| Stock tests | `codex-tui --lib`: 6,492 passed in the shared run and 7 more passed in isolation | `[local update log]` |
-| Stock tests | Full `codex-cli` suite passed after 16 isolated retries | `[local update log]` |
-| Stock tests | Linux sandbox integration suite with `TMPDIR=/tmp`: 76 passed, 3 upstream tests ignored | Direct rerun of the existing integration test binary after the handoff run |
-| Compact tests | `compact_profile_session_header`, `compact_profile_composer_frame` snapshots (layout, narrow widths, transparent cells) | earlier log `[local update log]` |
-| Patch scope | Four patches apply exactly; only the nine allowlisted TUI files change; no mode changes or added files; whitespace check | `scope=passed` |
-| Launchers | Argument, stdin, environment and exit-status forwarding; checksum rejection; stale-build fallback; rollback to stock | `checks/launchers.sh` |
-| Lockfile tooling | Stale-lock rejection, review generation, replay, digest and scope checks | `checks/lockfile.sh` |
-| Updater fixes | No pager, 8 MiB test stack, persistent stage, detached stdin, pinned V8, retry parser, scope list agreement | `checks/updater.sh` |
-| Live preview build (debug, four patches) | Startup at 60×20, 100×30, 160×45; live resize 100×30→72×24; bottom-anchored composer; no background colours in any capture | `checks/visual.sh`, `assets/` |
-| Live preview build | Conversation with streaming reply and `Working` indicator; collapsed tool activity; F4 expansion of tool activity | `assets/after-conversation-tools.txt`, `after-activity-expanded.txt` |
-| Live preview build | Read-only sandbox write produced the native approval prompt; denial was enforced (no file written) | `assets/after-approval-*.txt` |
-| Live preview build | Effort indicator follows runtime state (`alt+.` → `● xhigh`, `alt+,` → `◕ high`); footer shows actual permission mode | `assets/after-effort-raised.txt` |
-| Live preview build | `resume --last` restores the conversation; `login status` reports ChatGPT login; `mcp list` identical to stock; `exec` returns the model reply with exit 0 | session notes 2026-12-06 |
-| Stock install | mise Codex 0.174.0 still resolves as `codex` and runs | `type -a codex`, `codex --version` |
+`[local update log]` ended with exit 1 after the stock TUI and CLI passed. The Linux sandbox suite expected its fixtures to sit under `/tmp`. The CLI suite still needs a disk-backed temp directory for large binaries.
 
-## Not yet passed (pending)
+The corrected run, `[local update log]`, finished with `result=passed`.
 
-| Item | Status |
-| --- | --- |
-| Release candidate | A complete staging run with the current updater is pending. The handoff run exited before the compact snapshots and release builds. |
-| Rendering in Ghostty with transparency | tmux captures prove no background colour is emitted; a visual check in Ghostty with its transparent background is part of the activation review. |
-| Skills, hooks, plugins, subagent conversations, image attachments, `/review` | Native code paths are untouched by the patches, but not exercised live with the customized build. |
-| Update and rollback against a real newer upstream release | Covered only by launcher fixtures until 0.175.0 or later exists. |
-| Systemd check timer | Unit files exist; not enabled or exercised. |
+- The stock TUI had 6,492 passing tests and seven passing isolated retries. The full stock CLI passed after 17 isolated retries. The sandbox suite had 183 unit and 76 integration tests pass with three upstream tests ignored.
+- The two compact snapshots passed, including narrow composer layout and transparent cells.
+- Both locked release builds passed. Version and help for `exec`, `resume`, `mcp` and `plugin` matched. The patch scope check confirmed nine TUI files with no added files or mode changes.
 
-## Handoff staging run
+## Runtime smoke test
 
-`[local update log]` (pipeline revision `4571b8ef…`) ended at 00:48 EST on 2026-12-06 with exit 1. The stock TUI and CLI suites passed. One `codex-linux-sandbox` integration test failed both in the shared run and in isolation because its fixture under `/var/tmp` became read-only inside the sandbox. The same integration binary passed with fixtures under `/tmp`. The updater now gives the Linux sandbox suite its own `/tmp` directory and keeps the disk-backed `/var/tmp` for the CLI suite.
+The first smoke test found missing helper executables in the staged directory. The bundle now includes byte-for-byte copies of `codex-exec-server` and `codex-code-mode-host` from the matching mise 0.174.0 release. The original CLI binary was reused. The local verification record contains all three SHA-256 digests.
 
-For subsequent service runs:
+The corrected bundle signed in through the existing keyring. In a disposable repository it edited a Python file, ran a check, resumed the saved conversation and displayed Codex's own approval prompt. Denying the write left no file. The launcher selected the actual candidate and rolled back to mise in disposable launcher state. Shell checks also covered rejection of changed binaries and helpers, incomplete bundles and the stale-release fallback.
 
-```bash
-systemctl --user status codex-refined-stage
-journalctl --user -u codex-refined-stage.service -f
+The [README screenshots](../assets/screenshots/) show 0.174.0 in Ghostty with the same window size and font. They show the native UI and live demo sessions. Subscription details were masked in the captured pixels.
+
+Build ID:
+
+```text
+0.174.0_2d42293d1d32079068f1e4ed8aa70fdbf146ec01_806f3c9ce907b2093567dc7eabb5991b9ffb077cc35b2b24b6c789f9938ecdae
 ```
 
-On success the log records `result=passed` and the updater prints the verified build ID and path. Review that binary before activation. [Activation, updates and rollback](../README.md#activation-updates-and-rollback)
+## Pending
 
-## Preview build
-
-`codex-preview` runs a **debug** build of the four-patch series from `~/.local/share/codex-tui/preview/` after checking its SHA-256. It is not release-verified and never replaces `codex` or `codex-stock`.
+Permanent Bash activation is awaiting approval. Clean-machine installation and uninstall, a real upgrade across upstream versions, and wider platform coverage remain untested. The debug preview remains available for development.

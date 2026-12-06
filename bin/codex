@@ -4,8 +4,7 @@ launcher=$(readlink -f -- "${BASH_SOURCE[0]}")
 source "${launcher%/*}/common"
 
 read_selection
-if [[ $current != stock && -x "$state_dir/releases/$current/codex" &&
-      -f "$state_dir/releases/$current/verified" ]]; then
+if [[ $current != stock ]] && candidate_complete "$state_dir/releases/$current"; then
     read_latest
     if [[ -n $latest ]] && ! older_than "${current%%_*}" "$latest"; then
         exec "$state_dir/releases/$current/codex" "$@"

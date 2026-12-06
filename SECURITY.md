@@ -12,7 +12,7 @@ Report vulnerabilities in upstream Codex to OpenAI as described in the [upstream
 - Source is the exact upstream release commit, checked against GitHub tag/commit data and release attestations or verified signatures.
 - Builds use `--locked` dependencies. Lockfile changes require a committed patch plus before/after SHA-256 digests.
 - Prebuilt V8 artifacts must match the checksum files in the verified upstream tree.
-- Launchers execute only binaries whose SHA-256 matches their verification record, and never a customized build older than the latest upstream release.
+- Activation checks the bundled CLI and helper SHA-256 digests. The launcher falls back to mise for an incomplete bundle or one older than the latest recorded stable release.
 - No credentials are read, copied or proxied. No network access or compilation happens at launch.
 
 ## Out of scope / not allowed in contributions

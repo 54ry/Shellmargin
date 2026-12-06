@@ -7,6 +7,15 @@ if [[ ! -x $stock_command ]]; then
 fi
 release_id_pattern='^[0-9]+\.[0-9]+\.[0-9]+_[0-9a-f]{40}_[0-9a-f]{64}$'
 version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
+runtime_helpers=(codex-exec-server codex-code-mode-host)
+
+candidate_complete() {
+    local directory=$1 helper
+    [[ -f "$directory/codex" && -x "$directory/codex" && -f "$directory/verified" ]] || return 1
+    for helper in "${runtime_helpers[@]}"; do
+        [[ -f "$directory/$helper" && -x "$directory/$helper" && ! -L "$directory/$helper" ]] || return 1
+    done
+}
 
 read_selection() {
     current=stock previous=stock

@@ -26,8 +26,7 @@ printf '%s\n' 'Command links installed. Check Bash command resolution with type 
 if [[ ${1-} == --bash ]]; then
     source "$project/bin/common"
     read_selection
-    [[ $current != stock && -f "$state_dir/releases/$current/verified" &&
-        -x "$state_dir/releases/$current/codex" ]] || {
+    [[ $current != stock ]] && candidate_complete "$state_dir/releases/$current" || {
         printf '%s\n' 'Select a verified custom build before enabling Bash integration.' >&2
         exit 1
     }

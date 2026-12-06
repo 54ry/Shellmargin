@@ -25,6 +25,10 @@ STUB
 chmod +x "$candidate/codex"
 digest=$(sha256sum -- "$candidate/codex" | cut -d ' ' -f 1)
 printf 'result=passed\nbinary_sha256=%s\n' "$digest" > "$candidate/verified"
+for helper in codex-exec-server codex-code-mode-host; do
+    cp -- "$candidate/codex" "$candidate/$helper"
+    printf 'helper_sha256_%s=%s\n' "$helper" "$digest" >> "$candidate/verified"
+done
 printf '%s stock\n' "$id" > "$state/selection"
 printf '0.174.0\n' > "$state/latest-stable"
 
@@ -50,6 +54,17 @@ chmod +x "$fixture/path/current-release"
 # Preserve the planted candidate's verification record and exercise checksum rejection.
 cp -- "$fixture/path/curl" "$fixture/next-release"
 cp -- "$fixture/path/current-release" "$fixture/path/curl"
+mv -- "$candidate/codex-exec-server" "$fixture/exec-server"
+"$project/bin/codex" exec --help > "$fixture/launcher"
+cmp "$fixture/stock" "$fixture/launcher"
+cp -- "$fixture/exec-server" "$candidate/codex-exec-server"
+printf '\n# Changed helper.\n' >> "$candidate/codex-exec-server"
+if PATH="$fixture/path:$PATH" "$project/bin/codex-update" --activate "$id" 2>"$fixture/activation-error"; then
+    printf 'A changed runtime helper was accepted.\n' >&2
+    exit 1
+fi
+rg -Fxq 'The runtime helper codex-exec-server no longer matches the verified build.' "$fixture/activation-error"
+mv -f -- "$fixture/exec-server" "$candidate/codex-exec-server"
 printf '\n# Content changed after verification.\n' >> "$candidate/codex"
 if PATH="$fixture/path:$PATH" "$project/bin/codex-update" --activate "$id" 2>"$fixture/activation-error"; then
     printf '%s\n' 'A changed candidate was accepted.' >&2
