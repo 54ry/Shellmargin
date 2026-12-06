@@ -1,0 +1,34 @@
+#!/bin/bash
+set -euo pipefail
+
+project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+worktree=$(realpath -e -- "${1:?Supply a clean, disposable upstream worktree.}")
+[[ $# == 1 && -z $(git -C "$worktree" status --porcelain) ]]
+
+upstream_git() { git -c core.hooksPath=/dev/null "$@"; }
+
+commit=$(upstream_git -C "$worktree" rev-parse HEAD)
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+# The updater and CI validate the reviewed lockfile through the same function.
+source "$project/bin/common"
+source "$project/bin/lockfile"
+[[ -d "$worktree/codex-rs" && ! -L "$worktree/codex-rs" &&
+   -f "$worktree/$lockfile_path" && ! -L "$worktree/$lockfile_path" ]] \
+    || die 'The upstream worktree is missing its regular Cargo.lock.'
+use_reviewed_lockfile
+upstream_git -C "$worktree" restore --staged -- "$lockfile_path"
+
+shopt -s nullglob
+series=("$project"/patches/*.patch)
+(( ${#series[@]} > 0 )) || die 'No reviewed patches were found.'
+for patch in "${series[@]}"; do
+    upstream_git -C "$worktree" apply --index "$patch"
+done
+upstream_git -C "$worktree" diff --cached --check
+[[ -z $(upstream_git -C "$worktree" diff --cached --summary --no-renames) ]] \
+    || die 'Patch changes file modes or adds or removes files.'
+diff -u <(LC_ALL=C sort "$project/patches/paths") \
+    <(upstream_git -C "$worktree" diff --cached --name-only --no-renames | LC_ALL=C sort)
+verify_frozen_lockfile
+printf 'Patch scope and %s lockfile pass for %s.\n' "$lockfile_origin" "$commit"

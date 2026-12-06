@@ -1,0 +1,45 @@
+name: Upstream compatibility
+
+on:
+  schedule:
+    - cron: '32 13 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check the latest stable upstream release
+        run: |
+          source bin/upstream
+          release=$(curl --disable --proto '=https' --fail --silent --show-error \
+            --connect-timeout 10 --max-time 30 https://api.github.com/repos/openai/codex/releases/latest)
+          tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' <<< "$release")
+          [[ $tag =~ ^rust-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git init -q --template= "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" fetch --depth=1 --no-tags https://github.com/openai/codex.git "refs/tags/$tag"
+          git -C "$RUNNER_TEMP/upstream" checkout -q --detach 'FETCH_HEAD^{commit}'
+          commit=$(git -C "$RUNNER_TEMP/upstream" rev-parse HEAD)
+          printf 'Latest stable upstream release is %s (%s).\n' "$tag" "$commit" >> "$GITHUB_STEP_SUMMARY"
+          if [[ $tag == "rust-v$upstream_version" ]]; then
+            [[ $commit == "$upstream_commit" ]] || { echo '::error::The reviewed upstream tag moved.'; exit 1; }
+            bash checks/patches "$RUNNER_TEMP/upstream"
+          else
+            if bash checks/patches "$RUNNER_TEMP/upstream"; then
+              echo "::warning::$tag accepts the current patches. Review provenance, lockfile and runtime before changing the pin."
+            else
+              echo "::warning::$tag needs patch or lockfile changes. The current pin remains in use."
+            fi
+            exit 1
+          fi

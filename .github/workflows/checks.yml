@@ -3,9 +3,14 @@ name: checks
 on:
   push:
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   scripts:
@@ -15,37 +20,34 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Shell syntax
-        run: for f in bin/* checks/*.sh install.sh; do bash -n "$f"; done
-      - name: Updater regression checks
-        run: bash checks/updater.sh
+      - name: Install test tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep
+      - name: Shell lint
+        run: |
+          for script in bin/* checks/* install.sh; do bash -n "$script"; done
+          shellcheck --shell=bash --external-sources --severity=error bin/* checks/* install.sh
+      - name: Shell regressions
+        run: |
+          for check in checks/*.sh; do
+            if [[ $check != checks/visual.sh ]]; then
+              bash "$check"
+            fi
+          done
 
   patches-apply:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      COMMIT: 2d42293d1d32079068f1e4ed8aa70fdbf146ec01
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          path: refined
       - name: Fetch the pinned upstream commit
         run: |
-          git init -q upstream
-          git -C upstream fetch --depth=1 https://github.com/openai/codex.git "$COMMIT"
-          git -C upstream checkout -q --detach FETCH_HEAD
-          test "$(git -C upstream rev-parse HEAD)" = "$COMMIT"
+          source bin/upstream
+          [[ $upstream_commit =~ ^[a-f0-9]{40}$ ]]
+          git init -q --template= "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" fetch --depth=1 --no-tags https://github.com/openai/codex.git "$upstream_commit"
+          git -C "$RUNNER_TEMP/upstream" checkout -q --detach FETCH_HEAD
+          [[ $(git -C "$RUNNER_TEMP/upstream" rev-parse HEAD) == "$upstream_commit" ]]
       - name: Apply reviewed lockfile and patch series
-        run: |
-          cd upstream
-          base=$(sed -n 1p "../refined/lockfiles/$COMMIT.sha256")
-          frozen=$(sed -n 2p "../refined/lockfiles/$COMMIT.sha256")
-          test "$(sha256sum codex-rs/Cargo.lock | cut -d' ' -f1)" = "$base"
-          git apply --index "../refined/lockfiles/$COMMIT.patch"
-          test "$(sha256sum codex-rs/Cargo.lock | cut -d' ' -f1)" = "$frozen"
-          git -c user.name=ci -c user.email=ci@localhost commit -qm lockfile
-          for p in ../refined/patches/*.patch; do git apply --index --check "$p"; git apply --index "$p"; done
-          git diff --cached --check
-          test -z "$(git diff --cached --summary)"
-          diff <(git diff --cached --name-only | sort) <(sort ../refined/patches/paths)
+        run: bash checks/patches "$RUNNER_TEMP/upstream"
