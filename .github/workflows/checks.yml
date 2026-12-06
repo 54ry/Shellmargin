@@ -1,0 +1,50 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Shell syntax
+        run: for f in bin/* checks/*.sh install.sh; do bash -n "$f"; done
+      - name: Updater regression checks
+        run: bash checks/updater.sh
+
+  patches-apply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMMIT: 2d42293d1d32079068f1e4ed8aa70fdbf146ec01
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          path: refined
+      - name: Fetch the pinned upstream commit
+        run: |
+          git init -q upstream
+          git -C upstream fetch --depth=1 https://github.com/openai/codex.git "$COMMIT"
+          git -C upstream checkout -q --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = "$COMMIT"
+      - name: Apply reviewed lockfile and patch series
+        run: |
+          cd upstream
+          read -r base frozen < <(tr '\n' ' ' < "../refined/lockfiles/$COMMIT.sha256")
+          test "$(sha256sum codex-rs/Cargo.lock | cut -d' ' -f1)" = "$base"
+          git apply --index "../refined/lockfiles/$COMMIT.patch"
+          test "$(sha256sum codex-rs/Cargo.lock | cut -d' ' -f1)" = "$frozen"
+          git -c user.name=ci -c user.email=ci@localhost commit -qm lockfile
+          for p in ../refined/patches/*.patch; do git apply --index --check "$p"; git apply --index "$p"; done
+          git diff --cached --check
+          test -z "$(git diff --cached --summary)"
+          diff <(git diff --cached --name-only | sort) <(sort ../refined/patches/paths)

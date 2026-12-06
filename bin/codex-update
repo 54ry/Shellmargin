@@ -185,7 +185,7 @@ cargo_run() {
         env -i HOME="$HOME" PATH=/usr/bin:/bin TERM=dumb \
             CARGO_HOME="$state_dir/cargo" CARGO_TARGET_DIR="$state_dir/target" \
             CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS="$build_jobs" CARGO_TERM_PROGRESS_WHEN=never \
-            RUST_MIN_STACK=8388608 "${v8_env[@]}" \
+            RUST_MIN_STACK=8388608 TMPDIR="$stage/tmp" "${v8_env[@]}" \
             INSTA_UPDATE=no "${profile_env[@]}" "$rustup_binary" run "$toolchain" cargo "$@"
     ) < /dev/null 2>&1 | tee "$stage/cargo-last.out" >> "$log_file"
     status=${PIPESTATUS[0]}
@@ -201,11 +201,12 @@ cargo_test() {
     local profile=$1 name
     shift
     local -a failed
-    cargo_run "$profile" test "$@" && return 0
+    # --no-fail-fast: every test binary runs even after one fails.
+    cargo_run "$profile" test --no-fail-fast "$@" && return 0
     mapfile -t failed < <(sed -n '/^failures:$/,/^test result:/p' "$stage/cargo-last.out" |
         sed -nE 's/^    ([A-Za-z0-9_:]+)$/\1/p' | LC_ALL=C sort -u)
     (( ${#failed[@]} > 0 )) || die "cargo test $* failed before reporting test results."
-    (( ${#failed[@]} <= 25 )) || die "${#failed[@]} tests failed in cargo test $*; not treating that as isolation effects."
+    (( ${#failed[@]} <= 40 )) || die "${#failed[@]} tests failed in cargo test $*; not treating that as isolation effects."
     for name in "${failed[@]}"; do
         cargo_run "$profile" test "$@" -- --exact "$name" \
             || die "Test $name also failed when run alone."
@@ -365,7 +366,7 @@ if [[ -e $stage ]]; then
     rm -rf -- "$stage"
 fi
 [[ -d $repo ]] && upstream_git -C "$repo" worktree prune >/dev/null 2>&1
-mkdir -m 0700 -- "$stage"
+mkdir -m 0700 -- "$stage" "$stage/tmp"
 if [[ ! -d $repo ]]; then
     incoming=$(mktemp -d "$state_dir/.upstream.XXXXXXXX")
     upstream_git clone --bare --template= --depth=1 --single-branch --branch "$tag" \
@@ -404,9 +405,12 @@ mkdir -- "$stage/patches"
 cp -- "${series[@]}" "$stage/patches/"
 patches=("$stage"/patches/*.patch)
 patch_revision=$(cd "$stage/patches" && sha256sum -- ./*.patch | sha256sum | cut -d ' ' -f 1)
-input_revision=$(printf '%s\n' "$patch_revision" "$lockfile_digest" | sha256sum | cut -d ' ' -f 1)
+# The verification pipeline is part of the build ID: changing how candidates are
+# tested invalidates candidates verified by an earlier pipeline.
+pipeline_revision=$(cd "$bin_dir" && sha256sum -- codex-update lockfile common | sha256sum | cut -d ' ' -f 1)
+input_revision=$(printf '%s\n' "$patch_revision" "$lockfile_digest" "$pipeline_revision" | sha256sum | cut -d ' ' -f 1)
 id="${version}_${commit}_${input_revision}"
-printf 'patch_revision=%s\nbuild_id=%s\n' "$patch_revision" "$id" >> "$log_file"
+printf 'patch_revision=%s\npipeline_revision=%s\nbuild_id=%s\n' "$patch_revision" "$pipeline_revision" "$id" >> "$log_file"
 printf 'lockfile_origin=%s\nlockfile_upstream_sha256=%s\nlockfile_sha256=%s\n' \
     "$lockfile_origin" "$lockfile_base" "$lockfile_digest" >> "$log_file"
 

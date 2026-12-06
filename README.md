@@ -1,80 +1,156 @@
-# Codex compact terminal UI
+# Codex Refined
 
-This project patches the native Rust TUI in OpenAI Codex. The source baseline is release `rust-v0.174.0`, commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`. That version matches the installed mise Codex. The pinned Rust toolchain is `1.99.1`. The reference is Claude Code 2.1.337 in Ghostty. [Official Codex release](https://github.com/openai/codex/releases/tag/rust-v0.174.0) · [Upstream build instructions](https://github.com/openai/codex/blob/2d42293d1d32079068f1e4ed8aa70fdbf146ec01/docs/install.md)
+A Claude-inspired native terminal interface for OpenAI Codex, with upstream-compatible Rust patches, security-preserving customization, reproducible dependency resolution, regression testing and fail-safe updates.
+
+> **Unofficial project.** Codex Refined is developed independently on top of [OpenAI Codex](https://github.com/openai/codex) (Apache-2.0). It is not affiliated with or endorsed by OpenAI or Anthropic. It contains no Claude Code source code or assets; the layout was implemented independently in Codex's own Rust TUI.
+
+Codex Refined does not fork or wrap Codex. It keeps a small series of presentation-only patches against the exact upstream release, builds them with the release's own pinned toolchain and locked dependencies, tests them, and installs the result beside the official binary, which always remains available.
+
+**Status:** pre-release. The patches build and run, and a debug preview is in daily use. A release-verified binary has not been activated yet. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
+
+## Before and after
+
+Codex 0.174.0, 100×30, idle (blank rows condensed).
+
+```text
+STOCK                                          CODEX REFINED
+  >_ OpenAI Codex (v0.174.0)                    ▄█████▄   OpenAI Codex v0.174.0
+     ~/projects/demo                           ██▄▀█████  GPT-6.2-Sol with high effort · [plan redacted]
+                                               ▀█▄██▄▄▄▀  ~/projects/demo
+  To get started, describe a task or try…
+  /init - create an AGENTS.md file …
+  /status - show current session …
+  …
+────────────────────────────────               ──────────────────────── ◕ high · /model ─
+› Ask Codex to do anything                     ❯ Ask Codex to do anything
+────────────────────────────────               ───────────────────────────────────────────
+  GPT-6.2-Sol high · ~/projects/demo             Workspace · GPT-6.2-Sol high · ~/projects/demo
+  ← for agents · ? for shortcuts                 ← for agents · ? for shortcuts
+```
+
+A turn with tool use (tool activity collapsed; F4 expands it):
+
+```text
+❯ Run ls and wc -l math_utils.py, then reply with one short sentence.
+
+▸ Worked for 4s • 12:06 AM
+
+◆ ls listed math_utils.py, and wc -l counted 2 lines.
+
+────────────────────────────────────────────────────── ◕ high · /model ─
+❯ Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────
+  Read Only · GPT-6.2-Sol high · ~/projects/demo · Run ls and count lines
+```
+
+More captures, including the native approval prompt and a denied write, are in [`assets/`](assets/).
+
+## Features
+
+Implemented and exercised on the verified platform:
+
+- Compact three-row header with an original Codex mark, version, model, reasoning effort, subscription plan and directory, all from live session state.
+- Transparent composer between thin rules; no filled input or prompt backgrounds.
+- `❯` prompt and unboxed submitted messages; `◆` reply marker; animated `◇◈◆` activity glyph (static with reduced motion).
+- Reasoning-effort indicator on the composer rule (`○ ◔ ◑ ◕ ●` plus `/model` hint), updated when effort changes.
+- Permission mode in the default footer, from Codex's confirmed state.
+- No onboarding command list or large empty-state animation.
+- Everything else is native Codex: bottom-anchored fullscreen transcript, collapsible and expandable tool output, approvals, sandboxing, sessions, `/model`, MCP, skills, plugins, hooks, subagents, `exec`.
 
 ## Architecture
 
-Three Git patches in `patches/` enable the compact presentation at build time with `CODEX_TUI_COMPACT=1`. The patched code reads the same state Codex uses for its native display. The composer uses the terminal background and shows the effective reasoning effort on its upper rule when it fits. The transcript retains native Markdown, links, code highlighting, diff rendering, collapsed tool activity, selection, and scrolling.
+```text
+ official release tag ──verify (tag→commit pin, GitHub signature/attestation)──┐
+                                                                               ▼
+                          ┌──────────── test tree ────────────┐   ┌──────── release tree ─────────┐
+ patches/000[1-4]*.patch ─┤ workspace version 0.0.0 (as CI)   │   │ tag as published               │
+ lockfiles/<commit>.patch │ upstream Cargo.lock, --locked     │   │ reviewed Cargo.lock, --locked  │
+                          │ stock tests → apply patches →     │   │ stock build → help parity with │
+                          │ compact snapshot tests            │   │ mise → apply patches → compact │
+                          └───────────────┬───────────────────┘   │ build → scope + help checks    │
+                                          └──────────────►────────┴──────────────┬─────────────────┘
+                                                                                 ▼
+             ~/.local/share/codex-tui/releases/<version>_<commit>_<inputs>/{codex,verified}
+                                                                                 │ codex-update --activate ID
+                                                                                 ▼
+        codex ─► selected verified build (SHA-256 rechecked) ─► falls back to mise Codex when stale
+        codex-stock ─► mise Codex (always)        codex-preview ─► unverified preview build
+```
 
-| Modified source under `codex-rs/tui/src/` | Change |
+The patches are gated on a build-time constant (`CODEX_TUI_COMPACT=1`) and touch nine files under `codex-rs/tui/src/`. The updater rejects any patch that changes another path. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/LOCKFILE-REVIEW.md](docs/LOCKFILE-REVIEW.md).
+
+## Security model
+
+- Authentication, model routing, tools, sandboxing, approvals, MCP and persistence are the unmodified upstream code. The patches change rendering only and are allowlisted by path.
+- Source provenance is checked against GitHub's tag and commit data, release attestations or verified signatures, and a pinned commit for the initial release.
+- Dependencies come from the release's own `Cargo.lock` with `--locked`. The one reviewed lockfile change (workspace version fields only) is stored with both digests. Prebuilt V8 is checked against the release's checksum files.
+- Builds run with a cleared environment and their own Cargo home. Nothing compiles at launch; launchers only `exec` a binary whose SHA-256 matches its verification record.
+- A customized build older than the newest upstream release is not launched; `codex` falls back to the official binary.
+- No credentials are read, copied or proxied. See [SECURITY.md](SECURITY.md).
+
+## Supported platforms and verified versions
+
+| Component | Verified |
 | --- | --- |
-| `style.rs` | Compact build switch and transparent submitted prompts |
-| `bottom_pane/chat_composer.rs` | Horizontal rules and live reasoning effort |
-| `history_cell/session.rs` | Original pixel mark with actual version, model, effort, and directory |
-| `history_cell/messages.rs` | Compact user and assistant messages, including streaming |
-| `status_indicator_widget.rs` | Compact activity glyph that respects reduced motion |
-| `chatwidget/status_surfaces.rs` | Adds Codex's confirmed permissions field when the user has left the status line at its default |
-| `bottom_pane/chat_composer/snapshot_tests.rs` and `history_cell/session_transcript_tests.rs` | Composer and startup snapshots, including the full-access warning |
+| OS | Arch Linux (Omarchy), x86_64, glibc |
+| Codex | 0.174.0 installed by mise |
+| Rust | 1.99.1 via rustup (the release's pinned toolchain) |
+| Terminal | Ghostty, tmux (captures) |
 
-Bottom anchoring uses Codex's native `tui.fullscreen_transcript` and alternate screen. The upstream defaults also collapse completed tool activity and support expansion. Current preferences, including a custom status line or `--no-alt-screen`, take precedence. Agent navigation, warnings, and permission prompts use their native surfaces. [Codex configuration reference](https://developers.openai.com/codex/config-reference)
+Other Linux distributions may work but are untested. macOS and Windows are not supported.
 
-## Installation and rollback
+## Installation
 
-The command links in `~/.local/bin` are installed on this machine. `codex` and `codex-stock` currently resolve to the mise installation. `codex-stock` follows mise's global Codex installation and uses its `latest` link when the global link is absent. The installer refuses to replace unrelated commands.
-
-When GitHub and the pinned Rust toolchain are reachable, stage the installed version from this directory:
+Requirements: Codex installed through mise, `rustup`, `git`, `curl`, `jq`, `rg`, `gh` (for release attestations), `flock`, and about 30 GB of free disk for the build cache.
 
 ```bash
-./install.sh
-codex-update --stage
+git clone git@github.com:54ry/codex-refined.git
+cd codex-refined
+./install.sh              # links codex, codex-stock, codex-update into ~/.local/bin; refuses to replace other commands
+codex-update --stage      # verifies, tests and builds a candidate; prints its build ID
 ```
 
-The updater prints the build ID and the path to the verified candidate. Run that binary directly for the initial manual verification below. After those checks pass, use the printed ID to select the candidate and enable ordinary interactive Bash invocation. The Bash function gives the launcher precedence over the mise command wrapper on Omarchy.
+## Usage
 
-```bash
-codex-update --activate BUILD_ID
-./install.sh --bash
-```
-
-Open a new interactive Bash shell after running the installer. The launcher uses `exec` and does no network access or compilation at launch. Use `codex-stock` at any time. `codex-update --stock` immediately selects the mise binary for the launcher. `codex-update --rollback` selects the previous verified binary when its release is still current, and otherwise selects mise Codex.
-
-## Updates and provenance
-
-`codex-update --check` queries the latest stable release from GitHub. `codex-update` stages that release in an isolated detached worktree. For unattended promotion, an activated build with the same patch digest must already exist. Changes to the TUI patch series or a new local lockfile override require staging and review before activation.
-
-The updater compares GitHub's exact tag and commit data with the fetched Git object. It verifies immutable release attestations with `gh` and uses GitHub-verified tag or commit signatures for mutable releases. The initial release also has a hard-coded commit pin and can use that pin when a signature or attestation is unavailable. A subsequent release without verified provenance stops the update. [GitHub release attestation verification](https://cli.github.com/manual/gh_release_verify)
-
-Promotion requires exact patch application, an allowlist check, locked stock and compact builds and tests, compact-profile snapshots, and CLI smoke checks. Both builds use the same frozen `Cargo.lock`. Selection rechecks the candidate binary's SHA-256 digest. A patch conflict stops the update. The build ID binds the source commit, patch series, and lockfile digest. An atomic selection file records the active and previous builds. Logs and candidates live under `${XDG_DATA_HOME:-$HOME/.local/share}/codex-tui`. Once a check records a newer upstream release, the launcher selects mise Codex if the custom build is older. Update the official package through mise if its version is also behind. The check does not classify security fixes, so the fallback applies to every newer stable release.
-
-The 0.174.0 release needs a lockfile correction for the workspace's own crate versions. The commit-specific review includes the full diff and both digests. For future releases, `codex-update --review-lockfile` generates a proposal without building. Normal staging stops if an unresolved lockfile needs an unreviewed change. [Cargo.lock review and environment comparison](lockfiles/README.md)
-
-The optional timer only checks for releases. It is shipped disabled. User-level installation:
-
-```bash
-install -Dm644 systemd/codex-tui-check.service ~/.config/systemd/user/codex-tui-check.service
-install -Dm644 systemd/codex-tui-check.timer ~/.config/systemd/user/codex-tui-check.timer
-systemctl --user daemon-reload
-systemctl --user enable --now codex-tui-check.timer
-```
-
-## Security
-
-The TUI patch series is confined to the files listed above. The separate release-specific lockfile review is confined to `codex-rs/Cargo.lock`. Authentication, subscription routing, agents, tools, system prompts, sandboxing, approval rules, MCP, and persistence are provided by the exact upstream release. The updater keeps the mise installation intact. It scopes build logs to provenance, compilation, tests, and command-help probes. The stock and custom launchers pass arguments and standard streams through to the executable.
-
-## Verification on this machine
-
-| Status | Check |
+| Command | Purpose |
 | --- | --- |
-| Passed | Installed versions identified. GitHub blob hashes matched for all eight baseline files. The three patches applied in order with a clean whitespace check and only the approved files changed. |
-| Passed | Bash syntax, stock help parity through the launcher, fixture argument, stdin and environment forwarding, exit status, update detection, binary checksum rejection, stale-build rejection, and rollback to stock. |
-| Passed | `codex` and `codex-stock` both launched stock Codex 0.174.0 after removing the old TUI alias. |
-| Passed | The host staging run cloned the exact tag and installed Rust 1.99.1. The reviewed lockfile passed Cargo's locked resolver for both profiles, with identical hashes. The review and replay fixture passed. |
-| Blocked | Rust compilation and tests remain pending. The agent shell could not resolve `api.github.com` for the full retry or `static.crates.io` for the first uncached dependency. |
-| Blocked | Fresh pseudo-terminal attempts did not reach both normal startup screens. The stock Codex keyring status probe failed on the desktop socket. The supplied Ghostty screenshots were used for the visual baseline. Systemd unit verification was blocked by restricted socket operations. |
-| Pending | Candidate Ghostty captures and live regression checks. No custom binary has been selected. |
+| `codex` | Selected verified Codex Refined build, otherwise official mise Codex |
+| `codex-stock` | Official mise Codex, always |
+| `codex-preview` | Unverified preview build, for trying changes |
+| `codex-update --check` | Record the latest stable upstream release |
+| `codex-update --stage` | Build and verify a candidate without selecting it |
+| `codex-update --activate ID` | Select a verified candidate (after your review) |
+| `codex-update` | Stage the latest release and promote it automatically if the patch series is unchanged since your last activation |
+| `codex-update --rollback` | Select the previous verified build, or mise Codex |
+| `codex-update --stock` | Select mise Codex immediately |
+| `codex-update --review-lockfile` | Produce a lockfile review proposal for a new release (no build) |
 
-Before initial activation, compare clean fixture sessions at narrow and wide terminal sizes. Capture fresh startup, conversation, streaming, compact and expanded tool output, an approval prompt, agent activity, long history, and a resize. Check login status, session resumption, /model and effort controls, a read-only command and a denied write, approval behavior, MCP, skills, hooks, subagents, attachments, slash commands, review, and non-interactive execution. Keep captures in the test workspace and use harmless fixture content. Do not include session or authentication data in logs.
+### Activation, updates and rollback
 
-The Codex mark, accents, status labels, approval dialogs, and transcript controls are original to Codex. Native theme colors and Ghostty transparency determine their final appearance. The native scrollback mode keeps its normal composer position, and narrow terminals can omit the mascot or effort label to leave space for the transcript and input. The build and update scripts are intended for this Arch Linux and mise installation. A future release can stop on source, toolchain, signature, or snapshot changes and require review.
+1. `codex-update --stage`, then run the printed candidate path directly and review it (startup, a conversation, an approval, resize).
+2. `codex-update --activate <BUILD_ID>`, then `./install.sh --bash` so interactive Bash prefers the launcher over mise's wrapper. Open a new shell.
+3. Updates: update the official package with mise as usual, then run `codex-update`. A patch conflict, unexplained lockfile change, failed test or missing provenance stops the update, and `codex` keeps working through the official binary.
+4. Rollback: `codex-update --rollback` or `codex-update --stock`; both take effect immediately.
 
-The Bash alias backup is `~/.local/state/codex-tui/bashrc.before-alias-cleanup`. Neither `~/codex-frontend-setup/` nor a matching bike-shop demo appeared in the inspected locations. The installed frontend skill was left in its protected path because its files could not be confirmed unchanged since the earlier setup.
+## Regression testing
+
+- Upstream tests (`codex-tui`, `codex-cli`, `codex-linux-sandbox`) run in upstream CI's configuration: 8 MiB test stack, workspace version `0.0.0`, `--locked`, `--no-fail-fast`. A test that fails in the shared libtest process is rerun once alone and must pass, as with upstream's nextest isolation and retry. Every retry is logged.
+- Compact snapshot tests cover the header, the composer rules and effort label, narrow widths, and transparency.
+- The candidate's `exec`, `resume`, `mcp` and `plugin` help must match the stock build, which must match the installed official release.
+- `checks/launchers.sh`, `checks/lockfile.sh` and `checks/updater.sh` test the shell tooling; `checks/visual.sh BINARY OUTDIR [--conversation]` captures live sessions in tmux at several sizes.
+
+## Known limitations
+
+- Linux x86_64 only, tied to a mise-managed Codex.
+- Each new upstream release needs a local build (about 30–60 minutes on 24 cores) and may need patch or lockfile review.
+- The effort indicator sits on the composer's top rule instead of a separate row, which keeps Codex's composer geometry intact.
+- The update check does not classify security releases; any newer upstream release disables a stale customized build.
+- The header shows the plan and effort from session start; the composer rule and footer show live values.
+
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md) for planned work (portable installer, more platforms, themes, CI compatibility checks, release attestations, more rendering tests) and the public-release checklist.
+
+## Attribution
+
+Codex Refined builds on [OpenAI Codex](https://github.com/openai/codex), Copyright 2025 OpenAI, licensed under the Apache License 2.0. The patches in `patches/` modify OpenAI Codex source files and are distributed under the same license. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The visual direction is inspired by Claude Code; Claude and Claude Code are trademarks of Anthropic. OpenAI and Codex are trademarks of OpenAI.

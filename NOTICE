@@ -1,0 +1,19 @@
+Codex Refined
+Unofficial patches and tooling for OpenAI Codex.
+
+This project contains patches that modify source files of OpenAI Codex
+(https://github.com/openai/codex), licensed under the Apache License 2.0:
+
+  OpenAI Codex
+  Copyright 2025 OpenAI
+
+  This project includes code derived from Ratatui (https://github.com/ratatui/ratatui),
+  licensed under the MIT license.
+  Copyright (c) 2016-2022 Florian Dehau
+  Copyright (c) 2023-2025 The Ratatui Developers
+
+The files in patches/ state which upstream files they modify. Builds produced by
+codex-update are modified versions of OpenAI Codex.
+
+Codex Refined is not affiliated with or endorsed by OpenAI or Anthropic. It contains
+no Claude Code source code or assets.

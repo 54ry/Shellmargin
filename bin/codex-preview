@@ -1,0 +1,11 @@
+#!/bin/bash
+# Run the unverified preview build. It never replaces codex or codex-stock.
+set -euo pipefail
+launcher=$(readlink -f -- "${BASH_SOURCE[0]}")
+source "${launcher%/*}/common"
+preview="$state_dir/preview/codex"
+[[ -x $preview && -f $state_dir/preview/codex.sha256 ]] || { printf '%s\n' 'No preview build is installed.' >&2; exit 127; }
+read -r expected < "$state_dir/preview/codex.sha256"
+[[ $(sha256sum -- "$preview" | cut -d ' ' -f 1) == "$expected" ]] \
+    || { printf '%s\n' 'The preview binary does not match its recorded checksum.' >&2; exit 1; }
+exec "$preview" "$@"

@@ -1,0 +1,17 @@
+# Build state lives outside the repository (~/.local/share/codex-tui); never commit it.
+target/
+*.log
+logs/
+releases/
+stage/
+preview/
+v8/
+cargo/
+*.part
+.codex-update.new
+# Codex and editor state
+.codex/
+sessions/
+auth.json
+*.swp
+.DS_Store
