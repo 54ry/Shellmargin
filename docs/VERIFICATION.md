@@ -34,6 +34,17 @@ Baseline: OpenAI Codex `rust-v0.174.0` (`2d42293d1d32079068f1e4ed8aa70fdbf146ec0
 | Update and rollback against a real newer upstream release | Covered only by launcher fixtures until 0.175.0 or later exists. |
 | Systemd check timer | Unit files exist; not enabled or exercised. |
 
+## Staging run in progress
+
+A full staging run with the fixed pipeline started on 2026-12-06 as the user unit `codex-refined-stage.service` (pipeline revision `4d6581af…`). It survives the terminal session. Follow it with:
+
+```bash
+systemctl --user status codex-refined-stage
+tail -f "$(ls -t ~/.local/share/codex-tui/logs/update-*.log | head -n 1)" | grep -E '^(Running|PASS|ISOLATED|result|Update failed)'
+```
+
+On success the log ends with `result=passed` and the updater prints `Verified build <ID>`. Review that binary (see README "Activation") before `codex-update --activate <ID>`. On failure, nothing is selected and `codex` keeps using the official binary.
+
 ## Preview build
 
 `codex-preview` runs a **debug** build of the four-patch series from `~/.local/share/codex-tui/preview/` after checking its SHA-256. It is not release-verified and never replaces `codex` or `codex-stock`.
