@@ -36,7 +36,7 @@ Baseline: OpenAI Codex `rust-v0.174.0` (`2d42293d1d32079068f1e4ed8aa70fdbf146ec0
 
 ## Staging run in progress
 
-A full staging run with the fixed pipeline started on 2026-12-06 as the user unit `codex-refined-stage.service` (pipeline revision `4d6581af…`). It survives the terminal session. Follow it with:
+Run `[local update log]` (pipeline revision `4571b8ef…`, test `TMPDIR` under `/var/tmp`) runs as the user unit `codex-refined-stage.service`. At handoff (2026-12-06): `codex-tui` stock suite passed (6,492 in the shared run, 7 passed in isolated retries); the full `codex-cli` suite was running; `codex-linux-sandbox`, compact snapshot tests and both release builds had not run yet. The previous run (`[local update log]`) failed correctly because a test `TMPDIR` under `$HOME` broke a path substitution; fixed in `eea1fb0`. Follow it with:
 
 ```bash
 systemctl --user status codex-refined-stage
