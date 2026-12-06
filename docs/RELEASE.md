@@ -14,6 +14,22 @@ See the [install, update and rollback instructions](ARCHITECTURE.md). This relea
 
 Suggested repository description is “A compact Rust terminal interface for OpenAI Codex.” Suggested topics are `terminal`, `tui`, `rust`, `codex`, and `linux`.
 
+After the privacy and naming decisions, verify the approved commit is on the private repository's default branch. Run the full workflow there, and review its job log before tagging. With Git signing configured, prepare the draft with the final project name and repository URL.
+
+```bash
+repo=54ry/Claude-Style-Codex
+git tag -s v0.1.0 APPROVED_COMMIT -m 'v0.1.0 source release'
+git verify-tag v0.1.0
+git push origin refs/tags/v0.1.0
+git archive --format=tar --prefix=codex-tui-v0.1.0/ v0.1.0 | gzip -n > codex-tui-v0.1.0-source.tar.gz
+sha256sum codex-tui-v0.1.0-source.tar.gz > SHA256SUMS
+sha256sum -c SHA256SUMS
+gh release create v0.1.0 codex-tui-v0.1.0-source.tar.gz SHA256SUMS \
+  --repo "$repo" --verify-tag --draft --prerelease --title 'v0.1.0' --notes-file docs/RELEASE.md
+```
+
+Review the draft and request explicit approval for both the visibility change and release publication. After approval, change visibility under the repository's GitHub settings and publish the prerelease.
+
 ## License and branding
 
 `LICENSE` matches the pinned upstream Apache-2.0 license. `NOTICE` retains the upstream and Ratatui attributions and the Ratatui MIT text. The final patch puts a modification notice in all nine changed upstream source files. The source archive contains the project patches and tooling, along with the genuine screenshots. It contains no stock Codex binaries, compiled dependencies, V8 payloads or Claude Code assets. The UI derives from Codex source.
