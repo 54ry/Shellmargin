@@ -1,13 +1,14 @@
-From 985e97cb8a03004bf2f58ac1a4d01262cc69dc5e Mon Sep 17 00:00:00 2001
+From 1888a3ddf87e8668c52644093975c0637b83cbea Mon Sep 17 00:00:00 2001
 From: Shellmargin <shellmargin@localhost>
-Date: Mon, 7 Dec 2026 20:02:33 -0500
+Date: Mon, 7 Dec 2026 20:57:16 -0500
 Subject: [PATCH] Cycle permission and plan modes with Shift+Tab
 
 ---
- codex-rs/tui/src/chatwidget/interaction.rs    |  3 +
- .../src/chatwidget/permission_shortcuts.rs    | 88 +++++++++++++++----
- .../tests/permission_shortcuts_tests.rs       | 61 +++++++++++++
- 3 files changed, 134 insertions(+), 18 deletions(-)
+ codex-rs/tui/src/chatwidget/interaction.rs    |   3 +
+ .../src/chatwidget/permission_shortcuts.rs    | 108 +++++++++++++++---
+ codex-rs/tui/src/chatwidget/session_flow.rs   |   2 +
+ .../tests/permission_shortcuts_tests.rs       |  75 ++++++++++++
+ 4 files changed, 170 insertions(+), 18 deletions(-)
 
 diff --git a/codex-rs/tui/src/chatwidget/interaction.rs b/codex-rs/tui/src/chatwidget/interaction.rs
 index f638fa9..ffe8528 100644
@@ -28,7 +29,7 @@ index f638fa9..ffe8528 100644
                      self.cycle_collaboration_mode();
                  }
 diff --git a/codex-rs/tui/src/chatwidget/permission_shortcuts.rs b/codex-rs/tui/src/chatwidget/permission_shortcuts.rs
-index 444a11d..cd5718f 100644
+index 444a11d..b5f78fd 100644
 --- a/codex-rs/tui/src/chatwidget/permission_shortcuts.rs
 +++ b/codex-rs/tui/src/chatwidget/permission_shortcuts.rs
 @@ -1,3 +1,4 @@
@@ -78,7 +79,7 @@ index 444a11d..cd5718f 100644
          let server_requirements = codex_config::ConfigRequirements {
              auto_review_required_models: discovery
                  .requirements
-@@ -117,30 +153,46 @@ impl ChatWidget {
+@@ -117,34 +153,70 @@ impl ChatWidget {
                  ));
              }
          }
@@ -118,7 +119,11 @@ index 444a11d..cd5718f 100644
 +            return true;
 +        }
 +        let Some(discovery) = self.permission_discovery.as_ref() else {
-+            self.request_permission_profiles();
++            self.prefetch_permission_profiles();
++            self.add_info_message(
++                "Loading permission modes. Press Shift+Tab again.".to_string(),
++                /*hint*/ None,
++            );
 +            return true;
 +        };
 +        let choices = self.permission_mode_choices(discovery);
@@ -143,8 +148,45 @@ index 444a11d..cd5718f 100644
          }
          true
      }
+ 
++    /// Load the permission catalog without opening the picker, so Shift+Tab can cycle at once.
++    pub(super) fn prefetch_permission_profiles(&mut self) {
++        if !crate::style::COMPACT_LAYOUT
++            || self.permission_discovery.is_some()
++            || self.permission_popup_request_id.is_some()
++        {
++            return;
++        }
++        let request_id = uuid::Uuid::new_v4();
++        self.permission_popup_request_id = Some(request_id);
++        self.app_event_tx.send(AppEvent::FetchPermissionProfiles {
++            request_id,
++            thread_cwd: self.thread_id.map(|_| self.session_cwd().to_path_buf()),
++        });
++    }
++
+     pub(crate) fn complete_permission_shortcut(&mut self, thread_id: ThreadId) {
+         if self.thread_id == Some(thread_id) {
+             self.permission_shortcut_pending = false;
+diff --git a/codex-rs/tui/src/chatwidget/session_flow.rs b/codex-rs/tui/src/chatwidget/session_flow.rs
+index d1303d8..27d12eb 100644
+--- a/codex-rs/tui/src/chatwidget/session_flow.rs
++++ b/codex-rs/tui/src/chatwidget/session_flow.rs
+@@ -1,3 +1,4 @@
++// Modified for the Shellmargin compact interface.
+ //! Session configuration and thread-header orchestration for `ChatWidget`.
+ //! Confirmed model-picker changes can offer the flourish only on their original task; the app
+ //! checks the previous model when it applies the final selection.
+@@ -103,6 +104,7 @@ impl ChatWidget {
+         self.read_only_history = session.read_only_history;
+         self.thread_settings_confirmed = session.thread_settings_confirmed;
+         self.confirmed_permissions = session.confirmed_permissions.clone();
++        self.prefetch_permission_profiles();
+         self.sync_context_window_visibility();
+         self.daybreak_enabled = self.config.features.enabled(Feature::CliDaybreak)
+             && session.daybreak_enabled
 diff --git a/codex-rs/tui/src/chatwidget/tests/permission_shortcuts_tests.rs b/codex-rs/tui/src/chatwidget/tests/permission_shortcuts_tests.rs
-index 452370e..a3d2082 100644
+index 452370e..a989797 100644
 --- a/codex-rs/tui/src/chatwidget/tests/permission_shortcuts_tests.rs
 +++ b/codex-rs/tui/src/chatwidget/tests/permission_shortcuts_tests.rs
 @@ -1,3 +1,4 @@
@@ -152,7 +194,7 @@ index 452370e..a3d2082 100644
  use super::permissions::requirements_stack;
  use super::*;
  use ApprovalsReviewer::AutoReview;
-@@ -188,3 +189,63 @@ async fn permission_shortcuts_load_once_and_reuse_the_picker_catalog() {
+@@ -188,3 +189,77 @@ async fn permission_shortcuts_load_once_and_reuse_the_picker_catalog() {
          Ok(AppEvent::FetchPermissionProfiles { .. })
      );
  }
@@ -215,6 +257,20 @@ index 452370e..a3d2082 100644
 +        }
 +    }
 +    assert_eq!(selected, Some((":read-only".to_string(), Some(User))));
++}
++
++#[tokio::test]
++async fn compact_profile_mode_cycle_loads_permissions_without_a_picker() {
++    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
++    chat.thread_id = Some(ThreadId::new());
++    chat.cycle_compact_mode();
++    assert_matches!(rx.try_recv(), Ok(AppEvent::FetchPermissionProfiles { .. }));
++    assert!(!chat.bottom_pane.has_active_view());
++    assert_eq!(chat.active_collaboration_mode_kind(), ModeKind::Default);
++    chat.cycle_compact_mode();
++    while let Ok(event) = rx.try_recv() {
++        assert!(!matches!(event, AppEvent::FetchPermissionProfiles { .. }), "fetch once");
++    }
 +}
 -- 
 2.56.1

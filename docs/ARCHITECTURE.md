@@ -28,7 +28,7 @@ The six patches in `patches/` change only the TUI files listed in `patches/paths
 3. The confirmed permission mode in the footer.
 4. Layout alignment.
 5. The modification notices.
-6. The Shift+Tab cycle. It applies Codex's built-in Read Only, Ask for approval and Approve for me presets through the same path as the permission shortcut, then Codex's Plan mode. `/permissions`, `/plan` and configurable keybindings are unchanged.
+6. The Shift+Tab cycle. It applies Codex's built-in Read Only, Ask for approval and Approve for me presets through the same path as the permission shortcut, then Codex's Plan mode. The permission catalog is fetched quietly when a session starts. `/permissions`, `/plan` and configurable keybindings are unchanged.
 
 Auth, tools, sandboxing, approvals, MCP, skills, plugins, hooks, subagents and session storage all stay upstream code.
 

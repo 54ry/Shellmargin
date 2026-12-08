@@ -17,7 +17,7 @@ Linux x86-64. Install [the build tools](docs/ARCHITECTURE.md#requirements), then
 git clone https://github.com/54ry/Shellmargin.git
 cd Shellmargin
 ./install.sh            # links shellmargin, shellmargin-update, shellmargin-stock into ~/.local/bin
-shellmargin-update      # builds the pinned Codex 0.174.0 source with the patches (about 10-30 minutes)
+shellmargin-update      # builds the pinned Codex 0.174.0 source with the patches (15 minutes to an hour)
 shellmargin
 ```
 

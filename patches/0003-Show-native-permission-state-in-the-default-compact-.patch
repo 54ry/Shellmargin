@@ -4,14 +4,14 @@ Date: Sat, 5 Dec 2026 22:43:17 -0500
 Subject: [PATCH] Show native permission state in the default compact footer
 
 ---
- codex-rs/tui/src/chatwidget/status_surfaces.rs | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
+ codex-rs/tui/src/chatwidget/status_surfaces.rs | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
 
 diff --git a/codex-rs/tui/src/chatwidget/status_surfaces.rs b/codex-rs/tui/src/chatwidget/status_surfaces.rs
 index 5844772..dedb1c6 100644
 --- a/codex-rs/tui/src/chatwidget/status_surfaces.rs
 +++ b/codex-rs/tui/src/chatwidget/status_surfaces.rs
-@@ -456,9 +456,11 @@ impl ChatWidget {
+@@ -456,9 +456,12 @@ impl ChatWidget {
              .status_line
              .clone()
              .unwrap_or_else(|| {
@@ -19,8 +19,9 @@ index 5844772..dedb1c6 100644
 -                    .iter()
 -                    .map(ToString::to_string)
 +                crate::style::COMPACT_LAYOUT
-+                    .then_some("permissions")
++                    .then_some(["permissions", "approval-mode"])
 +                    .into_iter()
++                    .flatten()
 +                    .chain(DEFAULT_STATUS_LINE_ITEMS)
 +                    .map(str::to_owned)
                      .collect()

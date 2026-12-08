@@ -187,7 +187,8 @@ cargo_test() {
     for name in "${failed[@]}"; do
         cargo_run "$profile" test "$@" -- --exact "$name" \
             || die "Test $name also failed when run alone."
-        rg -Fxq "test $name ... ok" "$stage/cargo-last.out" || die "Isolated retry did not run $name."
+        # Some tests print terminal output on the same line before the result.
+        rg -q "test $name \.\.\. ok$" "$stage/cargo-last.out" || die "Isolated retry did not run $name."
         printf 'ISOLATED-RETRY-PASS %s\n' "$name" >> "$log_file"
     done
     printf 'PASS %s cargo test %s (after %s isolated retries)\n' "$profile" "$*" "${#failed[@]}" >> "$log_file"
