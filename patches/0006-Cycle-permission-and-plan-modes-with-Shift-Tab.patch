@@ -1,0 +1,221 @@
+From 985e97cb8a03004bf2f58ac1a4d01262cc69dc5e Mon Sep 17 00:00:00 2001
+From: Shellmargin <shellmargin@localhost>
+Date: Mon, 7 Dec 2026 20:02:33 -0500
+Subject: [PATCH] Cycle permission and plan modes with Shift+Tab
+
+---
+ codex-rs/tui/src/chatwidget/interaction.rs    |  3 +
+ .../src/chatwidget/permission_shortcuts.rs    | 88 +++++++++++++++----
+ .../tests/permission_shortcuts_tests.rs       | 61 +++++++++++++
+ 3 files changed, 134 insertions(+), 18 deletions(-)
+
+diff --git a/codex-rs/tui/src/chatwidget/interaction.rs b/codex-rs/tui/src/chatwidget/interaction.rs
+index f638fa9..ffe8528 100644
+--- a/codex-rs/tui/src/chatwidget/interaction.rs
++++ b/codex-rs/tui/src/chatwidget/interaction.rs
+@@ -1,3 +1,4 @@
++// Modified for the Shellmargin compact interface.
+ //! Key routing and composer-adjacent UI interaction for `ChatWidget`.
+ 
+ use super::clipboard::PendingCopy;
+@@ -413,6 +414,8 @@ impl ChatWidget {
+             {
+                 if self.blocks_direct_input {
+                     self.add_error_message(PARENT_OWNED_INPUT_MESSAGE.to_string());
++                } else if crate::style::COMPACT_LAYOUT {
++                    self.cycle_compact_mode();
+                 } else {
+                     self.cycle_collaboration_mode();
+                 }
+diff --git a/codex-rs/tui/src/chatwidget/permission_shortcuts.rs b/codex-rs/tui/src/chatwidget/permission_shortcuts.rs
+index 444a11d..cd5718f 100644
+--- a/codex-rs/tui/src/chatwidget/permission_shortcuts.rs
++++ b/codex-rs/tui/src/chatwidget/permission_shortcuts.rs
+@@ -1,3 +1,4 @@
++// Modified for the Shellmargin compact interface.
+ //! Cycle ordinary built-in modes using the last permission catalog received from the server.
+ 
+ use super::*;
+@@ -33,6 +34,41 @@ impl ChatWidget {
+             self.request_permission_profiles();
+             return true;
+         };
++        let mut choices = self.permission_mode_choices(discovery);
++        if !forward {
++            choices.reverse();
++        }
++        let start = choices
++            .iter()
++            .position(|(current, _)| *current)
++            .map_or(0, |index| index + 1);
++        if let Some((_, selection)) = choices
++            .iter()
++            .cycle()
++            .skip(start)
++            .take(choices.len())
++            .find(|(current, _)| !current)
++        {
++            self.permission_shortcut_pending = true;
++            self.app_event_tx.send(AppEvent::ApplyPermissionShortcut {
++                thread_id,
++                selection: selection.clone(),
++            });
++        } else {
++            self.add_info_message(
++                "No other permission modes are available.".to_string(),
++                /*hint*/ None,
++            );
++        }
++        true
++    }
++
++    /// Built-in modes in cycle order (Read Only, Ask for approval, Approve for me),
++    /// marking the active one and leaving out modes the requirements disable.
++    fn permission_mode_choices(
++        &self,
++        discovery: &crate::permission_discovery::PermissionDiscovery,
++    ) -> Vec<(bool, PermissionProfileSelection)> {
+         let server_requirements = codex_config::ConfigRequirements {
+             auto_review_required_models: discovery
+                 .requirements
+@@ -117,30 +153,46 @@ impl ChatWidget {
+                 ));
+             }
+         }
+-        if !forward {
+-            choices.reverse();
++        choices
++    }
++
++    /// Compact Shift+Tab: Read Only -> Ask for approval -> Approve for me -> Plan -> Read Only.
++    /// The permission steps reuse the native shortcut; Plan keeps the current permissions.
++    pub(super) fn cycle_compact_mode(&mut self) {
++        if self.active_mode_kind() == ModeKind::Plan {
++            self.advance_compact_permission(/*restart*/ true);
++            self.cycle_collaboration_mode();
++        } else if !self.advance_compact_permission(/*restart*/ false) {
++            self.cycle_collaboration_mode();
+         }
+-        let start = choices
+-            .iter()
+-            .position(|(current, _)| *current)
+-            .map_or(0, |index| index + 1);
+-        if let Some((_, selection)) = choices
+-            .iter()
+-            .cycle()
+-            .skip(start)
+-            .take(choices.len())
+-            .find(|(current, _)| !current)
+-        {
++    }
++
++    /// Returns false when the permission steps are exhausted or unavailable.
++    fn advance_compact_permission(&mut self, restart: bool) -> bool {
++        let Some(thread_id) = self.thread_id else {
++            return false;
++        };
++        if self.permission_shortcut_pending {
++            return true;
++        }
++        let Some(discovery) = self.permission_discovery.as_ref() else {
++            self.request_permission_profiles();
++            return true;
++        };
++        let choices = self.permission_mode_choices(discovery);
++        let next = match choices.iter().position(|(current, _)| *current) {
++            Some(index) if !restart => index + 1,
++            _ => 0,
++        };
++        let Some((current, selection)) = choices.get(next) else {
++            return false;
++        };
++        if !current {
+             self.permission_shortcut_pending = true;
+             self.app_event_tx.send(AppEvent::ApplyPermissionShortcut {
+                 thread_id,
+                 selection: selection.clone(),
+             });
+-        } else {
+-            self.add_info_message(
+-                "No other permission modes are available.".to_string(),
+-                /*hint*/ None,
+-            );
+         }
+         true
+     }
+diff --git a/codex-rs/tui/src/chatwidget/tests/permission_shortcuts_tests.rs b/codex-rs/tui/src/chatwidget/tests/permission_shortcuts_tests.rs
+index 452370e..a3d2082 100644
+--- a/codex-rs/tui/src/chatwidget/tests/permission_shortcuts_tests.rs
++++ b/codex-rs/tui/src/chatwidget/tests/permission_shortcuts_tests.rs
+@@ -1,3 +1,4 @@
++// Modified for the Shellmargin compact interface.
+ use super::permissions::requirements_stack;
+ use super::*;
+ use ApprovalsReviewer::AutoReview;
+@@ -188,3 +189,63 @@ async fn permission_shortcuts_load_once_and_reuse_the_picker_catalog() {
+         Ok(AppEvent::FetchPermissionProfiles { .. })
+     );
+ }
++
++#[tokio::test]
++async fn compact_profile_mode_cycle_steps_through_permissions_then_plan() {
++    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
++    let thread_id = ThreadId::new();
++    chat.thread_id = Some(thread_id);
++    chat.set_feature_enabled(Feature::GuardianApproval, /*enabled*/ true);
++    #[cfg(target_os = "windows")]
++    chat.set_windows_sandbox_mode(Some(WindowsSandboxSetupMode::Unelevated));
++    chat.permission_discovery = Some(crate::permission_discovery::PermissionDiscovery::local(
++        &chat.config,
++    ));
++    let set_mode = |chat: &mut ChatWidget, id: &str, reviewer| {
++        let profile = if id == ":read-only" {
++            PermissionProfile::read_only()
++        } else {
++            PermissionProfile::workspace_write()
++        };
++        chat.config
++            .permissions
++            .set_permission_profile_from_session_snapshot(PermissionProfileSnapshot::active(
++                profile,
++                ActivePermissionProfile::new(id),
++            ))
++            .expect("set current profile");
++        chat.config.approvals_reviewer = reviewer;
++    };
++    set_mode(&mut chat, ":read-only", User);
++    for (expected, reviewer) in [(":workspace", User), (":workspace", AutoReview)] {
++        chat.cycle_compact_mode();
++        let AppEvent::ApplyPermissionShortcut { selection, .. } =
++            rx.try_recv().expect("permission selection")
++        else {
++            panic!("expected a permission selection");
++        };
++        assert_eq!(
++            (selection.profile_id.as_str(), selection.approvals_reviewer),
++            (expected, Some(reviewer))
++        );
++        assert_eq!(chat.active_collaboration_mode_kind(), ModeKind::Default);
++        chat.complete_permission_shortcut(thread_id);
++        set_mode(&mut chat, expected, reviewer);
++    }
++
++    chat.cycle_compact_mode();
++    assert_eq!(chat.active_collaboration_mode_kind(), ModeKind::Plan);
++    while let Ok(event) = rx.try_recv() {
++        assert!(!matches!(event, AppEvent::ApplyPermissionShortcut { .. }));
++    }
++
++    chat.cycle_compact_mode();
++    assert_eq!(chat.active_collaboration_mode_kind(), ModeKind::Default);
++    let mut selected = None;
++    while let Ok(event) = rx.try_recv() {
++        if let AppEvent::ApplyPermissionShortcut { selection, .. } = event {
++            selected = Some((selection.profile_id, selection.approvals_reviewer));
++        }
++    }
++    assert_eq!(selected, Some((":read-only".to_string(), Some(User))));
++}
+-- 
+2.56.1
+

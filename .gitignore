@@ -1,20 +1,9 @@
-# Build state lives outside the repository (~/.local/share/codex-tui); never commit it.
-target/
+# Build state lives in ~/.local/share/shellmargin, outside the checkout.
 *.log
-logs/
-releases/
-stage/
-preview/
-v8/
-cargo/
-*.part
-.codex-update.new
-# Codex and editor state
+*.tar.gz
+SHA256SUMS
+release-notes.md
 .codex/
-sessions/
-auth.json
 *.swp
 .DS_Store
-
-# Personal interview notes
 /docs/INTERVIEW_PREP.md

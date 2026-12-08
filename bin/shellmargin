@@ -1,0 +1,45 @@
+#!/bin/bash
+set -euo pipefail
+launcher=$(readlink -f -- "${BASH_SOURCE[0]}")
+bin_dir=${launcher%/*}
+source "$bin_dir/common"
+
+# Desktop, browser and GitHub tools, added only when the user's Codex config leaves them
+# undefined. Codex asks before any tool call that is not marked read-only, unless the
+# selected permission mode approves it. SHELLMARGIN_INTEGRATIONS=0 turns them off.
+integrations() {
+    local config=${CODEX_HOME:-"$HOME/.codex"}/config.toml token
+    defined() { [[ -f $config ]] && grep -Eq "^[[:blank:]]*\[mcp_servers\.\"?$1\"?([].]|$)" "$config"; }
+    options=()
+    [[ ${SHELLMARGIN_INTEGRATIONS:-1} != 0 ]] || return 0
+    if type -P cua-driver >/dev/null && ! defined cua-driver; then
+        options+=(
+            -c 'mcp_servers.cua-driver.command="cua-driver"'
+            -c 'mcp_servers.cua-driver.args=["mcp"]'
+            -c 'mcp_servers.cua-driver.env_vars=["DISPLAY","XAUTHORITY","WAYLAND_DISPLAY","XDG_RUNTIME_DIR","XDG_SESSION_TYPE","XDG_CURRENT_DESKTOP","DBUS_SESSION_BUS_ADDRESS","AT_SPI_BUS_ADDRESS","HYPRLAND_INSTANCE_SIGNATURE"]'
+        )
+        if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+            options+=(-c 'mcp_servers.cua-driver.env.CUA_DRIVER_RS_ENABLE_WAYLAND="1"')
+        fi
+    fi
+    # Codex keeps *TOKEN* variables out of the shell commands it runs.
+    if type -P gh >/dev/null && ! defined github && token=$(gh auth token 2>/dev/null) && [[ -n $token ]]; then
+        export SHELLMARGIN_GITHUB_TOKEN=$token
+        options+=(
+            -c 'mcp_servers.github.url="https://api.githubcopilot.com/mcp/"'
+            -c 'mcp_servers.github.bearer_token_env_var="SHELLMARGIN_GITHUB_TOKEN"'
+        )
+    fi
+}
+
+read_selection
+if [[ $current != stock ]]; then
+    if candidate_verified "$state_dir/releases/$current"; then
+        integrations
+        exec "$state_dir/releases/$current/codex" "${options[@]}" "$@"
+    fi
+    printf '%s\n' 'The selected Shellmargin build failed its integrity check. Trying stock Codex. Run shellmargin-update --rollback to recover.' >&2
+elif (( selection_invalid )); then
+    printf '%s\n' 'The Shellmargin selection is invalid. Trying stock Codex.' >&2
+fi
+exec_stock "$@"

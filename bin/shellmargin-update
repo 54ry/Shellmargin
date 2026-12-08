@@ -50,7 +50,7 @@ cleanup() {
         rm -f -- "$download_tmp"
     fi
     if (( result != 0 )) && [[ -n ${log_file:-} ]]; then
-        printf 'Update failed (exit %s). See %s. Use codex-stock for official Codex.\n' \
+        printf 'Update failed (exit %s). See %s. Use shellmargin-stock for official Codex.\n' \
             "$result" "$log_file" >&2
         printf 'result=failed exit=%s\n' "$result" >> "$log_file"
     fi
@@ -266,7 +266,7 @@ setup_rusty_v8() {
 promote() {
     local id=$1
     [[ $id =~ $release_id_pattern ]] && candidate_verified "$state_dir/releases/$id" \
-        || die 'The requested Codex TUI build failed verification.'
+        || die 'The requested Shellmargin build failed verification.'
     select_build "$id"
 }
 
@@ -278,14 +278,14 @@ select_build() {
 mode=${1:---update}
 case "$mode" in
     --help|-h)
-        printf '%s\n' 'Usage: codex-update [--check | --stage | --verify | --rollback | --stock]' \
+        printf '%s\n' 'Usage: shellmargin-update [--check | --stage | --verify | --rollback | --stock | --clean]' \
             'Without options, build and select the reviewed version from this checkout.' \
             'Developer options: --activate BUILD_ID, --review-lockfile [UPSTREAM_VERSION].'
         exit 0 ;;
     --activate) [[ $# == 2 ]] || die 'Supply one verified build ID.' ;;
     --review-lockfile) [[ $# -le 2 ]] || die 'Supply at most one upstream version.' ;;
-    --check|--stage|--verify|--rollback|--stock|--update) [[ $# -le 1 ]] || die 'Unexpected arguments.' ;;
-    *) die 'Unknown option. See codex-update --help.' ;;
+    --check|--stage|--verify|--rollback|--stock|--clean|--update) [[ $# -le 1 ]] || die 'Unexpected arguments.' ;;
+    *) die 'Unknown option. See shellmargin-update --help.' ;;
 esac
 
 require_commands flock find mktemp stat
@@ -309,6 +309,11 @@ case "$mode" in
             select_build "$previous"
         fi
         exit 0 ;;
+    --clean)
+        # Selected and previous builds stay; only the rebuildable caches go.
+        rm -rf --one-file-system -- "$state_dir"/{target,stage,cargo/registry/src,cargo/git/checkouts}
+        printf '%s\n' 'Removed build caches. The next update recompiles from source.'
+        exit 0 ;;
     --check)
         require_commands curl jq
         check_latest
@@ -322,8 +327,10 @@ require_commands git curl awk rg rustup
 if [[ $mode != --review-lockfile ]]; then
     require_commands bwrap cc c++ clang cmake make perl pkg-config protoc strip
 fi
-build_jobs=${CODEX_TUI_BUILD_JOBS:-4}
-[[ $build_jobs =~ ^[1-9][0-9]*$ ]] || die 'CODEX_TUI_BUILD_JOBS must be a positive integer.'
+# About 2 GiB of memory per compile job keeps small machines out of swap.
+memory_jobs=$(awk '$1 == "MemAvailable:" {print int($2 / 2097152)}' /proc/meminfo)
+build_jobs=${SHELLMARGIN_BUILD_JOBS:-$(( memory_jobs < 1 ? 1 : (memory_jobs < $(nproc) ? memory_jobs : $(nproc)) ))}
+[[ $build_jobs =~ ^[1-9][0-9]*$ ]] || die 'SHELLMARGIN_BUILD_JOBS must be a positive integer.'
 rustup_binary=$(type -P rustup)
 rustup_home=${RUSTUP_HOME:-"$HOME/.rustup"}
 v8_env=()
@@ -365,7 +372,7 @@ stage="$state_dir/stage"
 mkdir -m 0700 -- "$stage/build-home"
 if [[ $mode == --verify ]]; then
     # CLI tests copy large binaries, and snapshots expect temp routes outside HOME.
-    test_tmp=$(mktemp -d "${CODEX_TUI_TEST_TMPDIR:-/var/tmp}/codex-tui.XXXXXXXX")
+    test_tmp=$(mktemp -d "${SHELLMARGIN_TEST_TMPDIR:-/var/tmp}/shellmargin.XXXXXXXX")
 else
     test_tmp="$stage/tmp"
     mkdir -m 0700 -- "$test_tmp"
@@ -414,7 +421,7 @@ patch_revision=$(
 )
 # The verification pipeline is part of the build ID: changing how candidates are
 # tested invalidates candidates verified by an earlier pipeline.
-pipeline_revision=$(cd "$bin_dir" && sha256sum -- codex-update lockfile common upstream | sha256sum | cut -d ' ' -f 1)
+pipeline_revision=$(cd "$bin_dir" && sha256sum -- shellmargin-update lockfile common upstream | sha256sum | cut -d ' ' -f 1)
 input_revision=$(printf '%s\n' "$patch_revision" "$lockfile_digest" "$pipeline_revision" | sha256sum | cut -d ' ' -f 1)
 id="${version}_${commit}_${input_revision}"
 printf 'patch_revision=%s\npipeline_revision=%s\nbuild_id=%s\n' "$patch_revision" "$pipeline_revision" "$id" >> "$log_file"
@@ -431,7 +438,7 @@ if [[ $mode == --verify ]]; then
     cargo_test stock --locked -p codex-tui --lib
     cargo_test stock --locked -p codex-cli
     # Upstream sandbox fixtures require writable siblings under /tmp.
-    sandbox_test_tmp=$(mktemp -d /tmp/codex-tui.XXXXXXXX)
+    sandbox_test_tmp=$(mktemp -d /tmp/shellmargin.XXXXXXXX)
     test_tmp="$sandbox_test_tmp" cargo_test stock --locked -p codex-linux-sandbox
     for patch in "${patches[@]}"; do
         upstream_git -C "$worktree" apply --index "$patch" >> "$log_file" 2>&1 \
@@ -499,5 +506,5 @@ printf 'Verified build %s at %s\n' "$id" "$directory/codex"
 if [[ $mode == --update ]]; then
     select_build "$id"
 else
-    printf 'To select this build, run codex-update --activate %s.\n' "$id"
+    printf 'To select this build, run shellmargin-update --activate %s.\n' "$id"
 fi

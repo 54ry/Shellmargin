@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 project_source=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-fixture=$(mktemp -d /tmp/codex-tui-lockfile.XXXXXXXX)
+fixture=$(mktemp -d /tmp/shellmargin-lockfile.XXXXXXXX)
 trap 'rm -rf -- "$fixture"' EXIT
 
 project="$fixture/project"
@@ -17,7 +17,7 @@ cargo_run() {
     # The fixture has no remote dependencies and never uses the network.
     (cd -- "$worktree/codex-rs" && CARGO_HOME="$fixture/cargo" CARGO_NET_OFFLINE=true cargo "$@")
 }
-export CODEX_TUI_DATA_DIR="$state_dir"
+export SHELLMARGIN_DATA_DIR="$state_dir"
 source "$project_source/bin/common"
 source "$project_source/bin/lockfile"
 open_state
@@ -47,7 +47,7 @@ use_reviewed_lockfile
 if (check_locked_resolution) > "$fixture/stale" 2>&1; then
     die 'A stale upstream lockfile was accepted without review.'
 fi
-rg -Fq 'run codex-update --review-lockfile' "$fixture/stale"
+rg -Fq 'run shellmargin-update --review-lockfile' "$fixture/stale"
 upstream_git -C "$worktree" diff --exit-code
 
 write_lockfile_review

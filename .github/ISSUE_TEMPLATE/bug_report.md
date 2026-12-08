@@ -5,7 +5,7 @@ about: Report an installation, update or terminal rendering problem
 
 **Version and environment**
 
-Include the project revision, `codex-tui --version`, Linux distribution, and terminal size if relevant.
+Include the project revision, `shellmargin --version`, Linux distribution, and terminal size if relevant.
 
 **Reproduction**
 

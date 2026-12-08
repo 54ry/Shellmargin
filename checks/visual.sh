@@ -18,7 +18,7 @@ namespace=(unshare --user --map-current-user --net --)
 }
 
 umask 077
-scratch=$(mktemp -d /tmp/codex-tui-visual.XXXXXXXX)
+scratch=$(mktemp -d /tmp/shellmargin-visual.XXXXXXXX)
 socket="$scratch/tmux.sock"
 fixture="$scratch/project"
 home="$scratch/home"

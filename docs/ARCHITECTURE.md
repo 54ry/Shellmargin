@@ -1,31 +1,39 @@
-# Install and maintain the compact TUI
+# How Shellmargin works
 
-## Install
+## Requirements
 
-The experimental source distribution targets Linux x86-64 with glibc. Required tools are Bash, GNU coreutils and findutils, util-linux (`flock`), Git, curl, jq, ripgrep, rustup, a C and C++ toolchain, Clang and libclang, CMake, pkg-config, Make, Perl, protoc and binutils. Install OpenSSL and ALSA development headers, libcap development files, and a working system Bubblewrap with unprivileged user namespaces. Install these through your distribution's package manager. Allow roughly 70 GiB of disk space for a full build and test run. The ordinary build skips the maintainer's Rust test suites and needs less space. Cold build size and timing on other distributions are unverified.
-
-Review a trusted project checkout and run `./install.sh`. It makes links in `~/.local/bin` and preserves any existing `codex` entry. The checkout must stay at its installed location. If the directory is absent from your `PATH`, use the full paths shown in the README or add it yourself. Run `codex-update` to build and select the reviewed source, then `codex-tui` to launch it.
-
-Official Codex can be installed separately by any method that puts its executable on `PATH`. The stock launcher honors the legacy direct mise location, skips this project's launchers, and otherwise searches `PATH`. Set `CODEX_TUI_STOCK` to an absolute path if a version-manager or account wrapper obscures the desired executable. Select a matching version of stock Codex before using it on the same sessions if configuration compatibility matters. The installer and updater leave Codex authentication and session files alone.
-
-## Update, recover and uninstall
+Linux x86-64 with glibc, about 20 GiB of free disk and 8 GiB of RAM. Install these with your package manager: Bash, coreutils, findutils, util-linux (`flock`), Git, curl, jq, ripgrep, rustup, a C and C++ toolchain, Clang and libclang, CMake, pkg-config, Make, Perl, protoc, binutils, the OpenSSL, ALSA and libcap development headers, and Bubblewrap with unprivileged user namespaces.
 
 ```bash
-codex-update --check
-git pull --ff-only
-codex-update
-codex-update --rollback
-codex-update --stock
+# Arch
+sudo pacman -S --needed base-devel git curl jq ripgrep rustup clang cmake protobuf openssl alsa-lib libcap bubblewrap
+# Debian and Ubuntu (install rustup from rustup.rs)
+sudo apt install build-essential git curl jq ripgrep clang libclang-dev cmake pkg-config protobuf-compiler libssl-dev libasound2-dev libcap-dev bubblewrap
 ```
 
-`--check` reports the newest stable upstream release and the version reviewed for this checkout. A new upstream release does not change the selection. Review project changes before running the updater from a newer checkout. The updater stages the CLI and both version-matched helpers, checks the executables in a clean home, then selects them atomically. Failed or interrupted builds leave the prior selection in place. Rollback checks the previous bundle and falls back to stock if it cannot use that bundle. Both commands work offline. An invalid selection or bundle also triggers stock at launch and prints a reason. If stock is missing, the launcher exits with code 127.
+rustup fetches the Rust version that upstream pins. `SHELLMARGIN_BUILD_JOBS` overrides the job count, which otherwise allows about 2 GiB per job.
 
-Run `./install.sh --uninstall` from the original checkout after closing compact sessions. It removes the checkout's command links and project build data, including the cache. It also removes the original installer's exact Bash function if present. Review a modified legacy function manually before uninstalling. The checkout, official Codex, and Codex account and session data remain available. Start a new shell after removing legacy Bash integration.
+## Install, update and recover
 
-## How it works
+`./install.sh` links the three commands into `~/.local/bin`. The checkout must stay where it is. It also moves state from the older `codex-tui` names. `shellmargin-update` fetches the pinned upstream commit, applies the reviewed `Cargo.lock` and the patches, builds the CLI and its two helpers, smoke-tests them in a clean home, and then selects them. If a build fails or is interrupted, the previous selection stays in place. `--check` reports newer upstream releases without changing anything. `--rollback` and `--stock` work offline. If the selected bundle fails its checksum, the launcher falls back to stock Codex and prints why. `./install.sh --uninstall` removes the links and `~/.local/share/shellmargin`. Codex config, login and sessions stay.
 
-Four functional patches change the nine Rust files in [patches/paths](../patches/paths). The last patch marks the modified files for Apache-2.0 attribution. The compact profile is compiled with `CODEX_TUI_COMPACT=1`. Ratatui draws the header and composer, preserving terminal background cells. The header shows session-start metadata, the composer shows current reasoning effort, and the default footer reads confirmed permission mode. Narrow terminals can truncate some header metadata. The patch scope leaves upstream auth, tools, sandboxing, approval transport and session storage in upstream code.
+Official Codex is found on `PATH`, or in mise's install directory. Set `SHELLMARGIN_STOCK` to an absolute path to choose another one.
 
-`bin/upstream` pins the reviewed commit. `bin/codex-update` checks Git identity, Rust, the lockfile and upstream V8 asset digests, and reuses per-user Cargo and V8 caches. `--verify` runs upstream TUI, CLI and Linux sandbox tests, then the compact snapshots and the locked release build. It needs disk-backed test storage under `/var/tmp` or the directory named by `CODEX_TUI_TEST_TMPDIR`. `--stage` builds without selecting, and `--activate BUILD_ID` is a manual recovery and testing option. Logs are under the project state directory, by default `~/.local/share/codex-tui/logs`. [Lockfile review](LOCKFILE-REVIEW.md)
+## Patches
 
-The scheduled compatibility workflow tries the patch series against the latest stable tag. Updating the commit pin, reviewing dependency changes and passing the full build and runtime checks are maintainer decisions. [Verification record](VERIFICATION.md)
+The six patches in `patches/` change only the TUI files listed in `patches/paths`. Each changed file carries an Apache-2.0 modification notice. The compact profile is compiled in with `CODEX_TUI_COMPACT=1`:
+
+1. A transparent composer.
+2. The header and a compact conversation layout.
+3. The confirmed permission mode in the footer.
+4. Layout alignment.
+5. The modification notices.
+6. The Shift+Tab cycle. It applies Codex's built-in Read Only, Ask for approval and Approve for me presets through the same path as the permission shortcut, then Codex's Plan mode. `/permissions`, `/plan` and configurable keybindings are unchanged.
+
+Auth, tools, sandboxing, approvals, MCP, skills, plugins, hooks, subagents and session storage all stay upstream code.
+
+The launcher adds MCP servers with `-c` overrides, so nothing is written to your config. Cua Driver gets only the display and accessibility variables it needs. GitHub uses `bearer_token_env_var` with the token from `gh auth token`. Codex's default shell environment policy drops `*TOKEN*` variables from the commands it runs.
+
+## Maintenance
+
+`bin/upstream` pins the reviewed upstream commit. `shellmargin-update --verify` also runs the upstream TUI, CLI and Linux sandbox suites and the compact tests before building. It needs about 75 GiB and disk-backed temporary storage under `/var/tmp` or `SHELLMARGIN_TEST_TMPDIR`. Logs are in `~/.local/share/shellmargin/logs`. To move to a new upstream release, run `shellmargin-update --review-lockfile VERSION`, review it as described in [LOCKFILE-REVIEW.md](LOCKFILE-REVIEW.md), port the patches, update the pin and run `--verify`. The weekly upstream workflow reports when a new release needs this.

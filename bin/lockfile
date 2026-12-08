@@ -38,7 +38,7 @@ use_reviewed_lockfile() {
 check_locked_resolution() {
     if ! cargo_run stock update --workspace --locked --offline; then
         cargo_run stock update --workspace --locked \
-            || die 'Locked resolution failed. If Cargo reports stale lock data, run codex-update --review-lockfile.'
+            || die 'Locked resolution failed. If Cargo reports stale lock data, run shellmargin-update --review-lockfile.'
     fi
     verify_frozen_lockfile
 }

@@ -4,7 +4,7 @@ Keep changes small and in the TUI presentation layer. Use the runtime state Code
 
 ```bash
 for check in checks/{install,launchers,lockfile,updater}.sh; do bash "$check"; done
-bin/codex-update --verify
+bin/shellmargin-update --verify
 ```
 
 Use a disposable Codex home and a minimal reproduction when testing. Include the upstream version, your terminal and its dimensions, and expected versus observed output. Remove account details, keys, paths and session content from reports or captures. Use the [security policy](SECURITY.md) for vulnerabilities.

@@ -1,7 +1,0 @@
-[Unit]
-Description=Check for a stable upstream Codex release
-ConditionPathIsExecutable=%h/.local/bin/codex-update
-
-[Service]
-Type=oneshot
-ExecStart=%h/.local/bin/codex-update --check

@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 
 data_parent=${XDG_DATA_HOME:-"$HOME/.local/share"}
-state_dir=${CODEX_TUI_DATA_DIR:-"$data_parent/codex-tui"}
+state_dir=${SHELLMARGIN_DATA_DIR:-"$data_parent/shellmargin"}
 release_id_pattern='^[0-9]+\.[0-9]+\.[0-9]+_[0-9a-f]{40}_[0-9a-f]{64}$'
 version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
 runtime_helpers=(codex-exec-server codex-code-mode-host)
@@ -26,34 +26,29 @@ lock_state() {
     # Lock the parent directory so uninstall can remove state without dropping the lock.
     local parent=${state_dir%/*}
     [[ $state_dir == /* && -n $parent && ${state_dir##*/} != . && ${state_dir##*/} != .. && $state_dir != */ ]] ||
-        die 'Use an absolute path to a dedicated Codex TUI state directory.'
+        die 'Use an absolute path to a dedicated Shellmargin state directory.'
     mkdir -p -- "$parent"
     owned_directory "$parent" || die "Unsafe state parent directory: $parent."
     exec {state_lock}<"$parent"
-    flock -n "$state_lock" || die 'A Codex TUI install, update or uninstall is already in progress.'
+    flock -n "$state_lock" || die 'A Shellmargin install, update or uninstall is already in progress.'
 }
 
 managed_state() {
-    owned_directory "$state_dir" || return 1
-    if [[ -e $state_dir/.codex-tui || -L $state_dir/.codex-tui ]]; then
-        regular_file "$state_dir/.codex-tui" && [[ $(<"$state_dir/.codex-tui") == codex-tui-v1 ]]
-    else
-        # The legacy updater always created this file in its default directory.
-        [[ $state_dir == "$data_parent/codex-tui" ]] && regular_file "$state_dir/update.lock"
-    fi
+    owned_directory "$state_dir" && regular_file "$state_dir/.shellmargin" &&
+        [[ $(<"$state_dir/.shellmargin") == shellmargin-v1 ]]
 }
 
 open_state() {
     if [[ ! -e $state_dir && ! -L $state_dir ]]; then
         mkdir -m 0700 -- "$state_dir"
     fi
-    owned_directory "$state_dir" || die "Unsafe Codex TUI state directory: $state_dir."
+    owned_directory "$state_dir" || die "Unsafe Shellmargin state directory: $state_dir."
     if managed_state; then
         return
     fi
     [[ -z $(find "$state_dir" -mindepth 1 -maxdepth 1 -print -quit) ]] ||
         die "State directory is already in use: $state_dir."
-    write_state .codex-tui codex-tui-v1
+    write_state .shellmargin shellmargin-v1
 }
 
 state_subdir() {
@@ -61,7 +56,7 @@ state_subdir() {
     if [[ ! -e $directory && ! -L $directory ]]; then
         mkdir -m 0700 -- "$directory"
     fi
-    owned_directory "$directory" || die "Unsafe Codex TUI directory: $directory."
+    owned_directory "$directory" || die "Unsafe Shellmargin directory: $directory."
 }
 
 write_state() {
@@ -139,8 +134,8 @@ find_stock() {
     local mise_installs=${MISE_DATA_DIR:-"$data_parent/mise"}/installs/codex
     local -a choices=()
     stock_command=
-    if [[ -n ${CODEX_TUI_STOCK:-} ]]; then
-        choices=("$CODEX_TUI_STOCK")
+    if [[ -n ${SHELLMARGIN_STOCK:-} ]]; then
+        choices=("$SHELLMARGIN_STOCK")
     else
         mapfile -t choices < <(type -aP codex || :)
         choices=("$mise_installs/global/bin/codex" "$mise_installs/latest/bin/codex" "${choices[@]}")
@@ -148,15 +143,8 @@ find_stock() {
     for path in "${choices[@]}"; do
         [[ $path == /* && -x $path && -f $path ]] || continue
         real=$(readlink -f -- "$path") || continue
-        [[ $real != "$bin_dir/codex" && $real != "$bin_dir/codex-stock" ]] || continue
-        if [[ $real == "$state_dir/"* ]]; then
-            continue
-        fi
-        # Skip launchers from another checkout of this project.
-        candidate=${real%/*}
-        if [[ ${real##*/} == codex && -f $candidate/common && -f $candidate/codex-stock && -f $candidate/upstream ]]; then
-            continue
-        fi
+        # Skip this project's launchers and build state.
+        [[ $real != "$bin_dir/"* && $real != "$state_dir/"* ]] || continue
         stock_command=$path
         return
     done
@@ -164,10 +152,10 @@ find_stock() {
 }
 
 exec_stock() {
-    if [[ ${CODEX_TUI_STOCK_RUNNING:-} == 1 ]] || ! find_stock; then
-        printf '%s\n' 'Stock Codex is unavailable. Install official Codex or set CODEX_TUI_STOCK to its absolute executable path.' >&2
+    if [[ ${SHELLMARGIN_STOCK_RUNNING:-} == 1 ]] || ! find_stock; then
+        printf '%s\n' 'Stock Codex is unavailable. Install official Codex or set SHELLMARGIN_STOCK to its absolute executable path.' >&2
         exit 127
     fi
-    export CODEX_TUI_STOCK_RUNNING=1
+    export SHELLMARGIN_STOCK_RUNNING=1
     exec "$stock_command" "$@"
 }

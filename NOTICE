@@ -1,5 +1,5 @@
 Shellmargin
-Unofficial patches and tooling for OpenAI Codex.
+A compact terminal interface for OpenAI Codex: unofficial patches and tooling.
 
 This project contains patches that modify source files of OpenAI Codex
 (https://github.com/openai/codex), licensed under the Apache License 2.0:
@@ -13,7 +13,7 @@ This project contains patches that modify source files of OpenAI Codex
   Copyright (c) 2023-2025 The Ratatui Developers
 
 The files in patches/ identify and mark modified upstream source. Builds produced by
-codex-update are modified versions of OpenAI Codex.
+shellmargin-update are modified versions of OpenAI Codex.
 
 Shellmargin is not affiliated with or endorsed by OpenAI or Anthropic. It contains
 no Claude Code source code or assets.

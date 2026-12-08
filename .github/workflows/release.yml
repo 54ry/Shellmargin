@@ -19,15 +19,15 @@ jobs:
 
   build:
     needs: checks
-    runs-on: ${{ vars.CODEX_RELEASE_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.SHELLMARGIN_RELEASE_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 240
     steps:
       - name: Validate build host
         env:
-          BUILD_RUNNER: ${{ vars.CODEX_RELEASE_RUNNER }}
+          BUILD_RUNNER: ${{ vars.SHELLMARGIN_RELEASE_RUNNER }}
         run: |
           if [[ -z $BUILD_RUNNER ]]; then
-            echo '::error::Set CODEX_RELEASE_RUNNER to a trusted ephemeral Linux x86-64 runner with at least 75 GiB available.'
+            echo '::error::Set SHELLMARGIN_RELEASE_RUNNER to a trusted ephemeral Linux x86-64 runner with at least 75 GiB available.'
             exit 1
           fi
           [[ $(uname -sm) == 'Linux x86_64' ]]
@@ -36,7 +36,7 @@ jobs:
             echo "::error::Release verification needs at least 75 GiB free on $RUNNER_TEMP."
             exit 1
           fi
-          echo "CODEX_TUI_DATA_DIR=$RUNNER_TEMP/codex-tui-release" >> "$GITHUB_ENV"
+          echo "SHELLMARGIN_DATA_DIR=$RUNNER_TEMP/shellmargin-release" >> "$GITHUB_ENV"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
@@ -51,45 +51,45 @@ jobs:
         uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           path: |
-            ${{ env.CODEX_TUI_DATA_DIR }}/cargo/git/db
-            ${{ env.CODEX_TUI_DATA_DIR }}/cargo/registry/cache
-            ${{ env.CODEX_TUI_DATA_DIR }}/cargo/registry/index
-            ${{ env.CODEX_TUI_DATA_DIR }}/v8
+            ${{ env.SHELLMARGIN_DATA_DIR }}/cargo/git/db
+            ${{ env.SHELLMARGIN_DATA_DIR }}/cargo/registry/cache
+            ${{ env.SHELLMARGIN_DATA_DIR }}/cargo/registry/index
+            ${{ env.SHELLMARGIN_DATA_DIR }}/v8
           key: release-inputs-linux-x86_64-${{ hashFiles('bin/upstream', 'lockfiles/**') }}
       - name: Run locked build and Rust tests
-        run: bin/codex-update --verify
+        run: bin/shellmargin-update --verify
       - name: Smoke-test isolated installation
         run: |
           source bin/upstream
           test_home=$(mktemp -d "$RUNNER_TEMP/codex-install.XXXXXXXX")
           shopt -s nullglob
-          records=("$CODEX_TUI_DATA_DIR"/releases/*/verified)
+          records=("$SHELLMARGIN_DATA_DIR"/releases/*/verified)
           [[ ${#records[@]} == 1 ]]
           release_dir=${records[0]%/*}
-          export CODEX_TUI_DATA_DIR="$test_home/data"
-          export CODEX_TUI_STOCK="$test_home/.local/bin/codex"
+          export SHELLMARGIN_DATA_DIR="$test_home/data"
+          export SHELLMARGIN_STOCK="$test_home/.local/bin/codex"
           mkdir -p -- "$test_home/.local/bin" "$test_home/.codex"
-          printf '%s\n' '#!/bin/bash' 'printf "%s\n" "mock official Codex"' > "$CODEX_TUI_STOCK"
-          chmod 0755 -- "$CODEX_TUI_STOCK"
+          printf '%s\n' '#!/bin/bash' 'printf "%s\n" "mock official Codex"' > "$SHELLMARGIN_STOCK"
+          chmod 0755 -- "$SHELLMARGIN_STOCK"
           printf '%s\n' '# test shell profile' > "$test_home/.bashrc"
           printf '%s\n' '# test Codex configuration' > "$test_home/.codex/config.toml"
           env HOME="$test_home" CODEX_HOME="$test_home/.codex" ./install.sh
-          mkdir -m 0700 -- "$CODEX_TUI_DATA_DIR/releases"
-          cp -al -- "$release_dir" "$CODEX_TUI_DATA_DIR/releases/"
+          mkdir -m 0700 -- "$SHELLMARGIN_DATA_DIR/releases"
+          cp -al -- "$release_dir" "$SHELLMARGIN_DATA_DIR/releases/"
           env HOME="$test_home" CODEX_HOME="$test_home/.codex" \
-            "$test_home/.local/bin/codex-update" --activate "${release_dir##*/}"
+            "$test_home/.local/bin/shellmargin-update" --activate "${release_dir##*/}"
           [[ $(env HOME="$test_home" CODEX_HOME="$test_home/.codex" \
-            "$test_home/.local/bin/codex-tui" --version) == "codex-cli $upstream_version" ]]
+            "$test_home/.local/bin/shellmargin" --version) == "codex-cli $upstream_version" ]]
           env HOME="$test_home" CODEX_HOME="$test_home/.codex" \
-            "$test_home/.local/bin/codex-tui" exec --help > /dev/null
+            "$test_home/.local/bin/shellmargin" exec --help > /dev/null
           env HOME="$test_home" CODEX_HOME="$test_home/.codex" \
-            "$test_home/.local/bin/codex-update" --rollback
+            "$test_home/.local/bin/shellmargin-update" --rollback
           [[ $(env HOME="$test_home" CODEX_HOME="$test_home/.codex" \
-            "$test_home/.local/bin/codex-tui" --version) == 'mock official Codex' ]]
+            "$test_home/.local/bin/shellmargin" --version) == 'mock official Codex' ]]
           env HOME="$test_home" CODEX_HOME="$test_home/.codex" ./install.sh --uninstall
           [[ $(< "$test_home/.bashrc") == '# test shell profile' ]]
           [[ $(< "$test_home/.codex/config.toml") == '# test Codex configuration' ]]
-          [[ $("$CODEX_TUI_STOCK" --version) == 'mock official Codex' && ! -e $CODEX_TUI_DATA_DIR ]]
-          for command in codex-tui codex-stock codex-update; do
+          [[ $("$SHELLMARGIN_STOCK" --version) == 'mock official Codex' && ! -e $SHELLMARGIN_DATA_DIR ]]
+          for command in shellmargin shellmargin-stock shellmargin-update; do
             [[ ! -e "$test_home/.local/bin/$command" && ! -L "$test_home/.local/bin/$command" ]]
           done

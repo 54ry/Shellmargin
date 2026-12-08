@@ -28,4 +28,4 @@ Upstream runs its tests on `main`, where `[workspace.package].version` is `0.0.0
 
 ## Future releases
 
-The updater builds only the source selected in `bin/upstream`. If a prospective release needs a new lockfile, run `codex-update --review-lockfile UPSTREAM_VERSION`. This generates a patch and digest pair under `lock-reviews/` for review. It does not compile or select that source. Investigate every changed registry version, Git revision, checksum and dependency reference before committing the review pair and updating the upstream pin. The updater rejects incomplete pairs, mismatched digests and patches that modify other paths.
+The updater builds only the source selected in `bin/upstream`. If a prospective release needs a new lockfile, run `shellmargin-update --review-lockfile UPSTREAM_VERSION`. This generates a patch and digest pair under `lock-reviews/` for review. It does not compile or select that source. Investigate every changed registry version, Git revision, checksum and dependency reference before committing the review pair and updating the upstream pin. The updater rejects incomplete pairs, mismatched digests and patches that modify other paths.
