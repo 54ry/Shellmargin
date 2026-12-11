@@ -117,6 +117,28 @@ candidate_verified() {
     done
 }
 
+# A build ID names its reviewed inputs: the upstream version and commit, the patch series,
+# the frozen Cargo.lock and the scripts that build and verify a candidate. A source build
+# and a prebuilt bundle of the same inputs share one ID.
+build_id_for() {
+    local version=$1 commit=$2 lockfile_sha256=$3 patch_dir=${4:-"${bin_dir%/*}/patches"}
+    local patch patch_revision pipeline_revision
+    local -a series=()
+    for patch in "$patch_dir"/*.patch; do
+        regular_file "$patch" && series+=("$patch")
+    done
+    (( ${#series[@]} > 0 )) || die 'No reviewed patches were found.'
+    patch_revision=$(
+        for patch in "${series[@]}" "${bin_dir%/*}/patches/paths"; do file_digest "$patch"; done |
+            sha256sum | cut -d ' ' -f 1
+    )
+    # Changing how candidates are built or tested invalidates earlier candidates.
+    pipeline_revision=$(cd "$bin_dir" && sha256sum -- shellmargin-update lockfile common upstream |
+        sha256sum | cut -d ' ' -f 1)
+    printf '%s_%s_%s\n' "$version" "$commit" \
+        "$(printf '%s\n' "$patch_revision" "$lockfile_sha256" "$pipeline_revision" | sha256sum | cut -d ' ' -f 1)"
+}
+
 older_than() {
     [[ $1 != "$2" && "$(printf '%s\n' "$1" "$2" | LC_ALL=C sort -V | head -n 1)" == "$1" ]]
 }

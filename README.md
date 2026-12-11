@@ -11,17 +11,19 @@ A compact terminal interface for OpenAI Codex. I like Claude Code's terminal lay
 
 ## Install
 
-Linux x86-64. Install [the build tools](docs/ARCHITECTURE.md#requirements), then:
+Linux x86-64, any distribution. You need Git, curl, tar and xz, which almost every distribution already has.
 
 ```bash
 git clone https://github.com/54ry/Shellmargin.git
 cd Shellmargin
 ./install.sh            # links shellmargin, shellmargin-update, shellmargin-stock into ~/.local/bin
-shellmargin-update      # builds the pinned Codex 0.174.0 source with the patches (15 minutes to an hour)
+shellmargin-update      # downloads the prebuilt Codex 0.174.0 bundle and checks it
 shellmargin
 ```
 
-The build needs about 20 GiB of free disk and 8 GiB of RAM. Compile jobs scale down on smaller machines. `shellmargin-update --clean` frees the build cache afterwards. Your official `codex` command is left alone, and `shellmargin-stock` runs it.
+`shellmargin-update` downloads a static build that GitHub Actions compiled from the same pinned source, lockfile and patches. It installs only if the archive matches the SHA-256 recorded in your checkout. Your official `codex` command is left alone, and `shellmargin-stock` runs it.
+
+To compile it yourself instead, install [the build tools](docs/ARCHITECTURE.md#requirements) and run `shellmargin-update --source`. That takes 15 minutes to an hour, about 20 GiB of free disk and 8 GiB of RAM. `shellmargin-update --clean` frees the build cache afterwards.
 
 ## Modes
 
@@ -48,7 +50,7 @@ Codex asks before a call the tool doesn't declare read-only or harmless, in Manu
 ## Update and uninstall
 
 ```bash
-git pull --ff-only && shellmargin-update    # build and select the new version
+git pull --ff-only && shellmargin-update    # install and select the new version
 shellmargin-update --rollback               # back to the previous build, offline
 shellmargin-update --stock                  # use official Codex
 ./install.sh --uninstall

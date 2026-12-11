@@ -1,6 +1,7 @@
 # Build state lives in ~/.local/share/shellmargin, outside the checkout.
 *.log
 *.tar.gz
+*.tar.xz
 SHA256SUMS
 release-notes.md
 .codex/

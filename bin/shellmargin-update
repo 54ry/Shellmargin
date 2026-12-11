@@ -276,15 +276,119 @@ select_build() {
     printf 'Selected %s.\n' "${1%%_*}"
 }
 
+# bin/prebuilt pins a bundle that the binary workflow built from this checkout's inputs:
+# its build ID, the frozen Cargo.lock digest, the download URL and the archive's SHA-256.
+# The digest committed in the checkout is what makes the download trustworthy.
+read_prebuilt() {
+    local file="$bin_dir/prebuilt" key value
+    prebuilt_id='' prebuilt_lockfile='' prebuilt_url='' prebuilt_sha256=''
+    regular_file "$file" || return 1
+    while IFS='=' read -r key value; do
+        case $key in
+            ''|'#'*) ;;
+            id) prebuilt_id=$value ;;
+            lockfile_sha256) prebuilt_lockfile=$value ;;
+            url) prebuilt_url=$value ;;
+            sha256) prebuilt_sha256=$value ;;
+            *) die "Unknown key $key in $file." ;;
+        esac
+    done < "$file"
+    [[ $prebuilt_id =~ $release_id_pattern && $prebuilt_lockfile =~ ^[a-f0-9]{64}$ &&
+       $prebuilt_url =~ ^https://github\.com/[A-Za-z0-9._/-]+\.tar\.xz$ && $prebuilt_sha256 =~ ^[a-f0-9]{64}$ ]] \
+        || die "Invalid prebuilt manifest $file."
+}
+
+# Whether the pinned bundle was built from this checkout's patches, lockfile and scripts.
+prebuilt_matches() {
+    local review="$project/lockfiles/$upstream_commit.sha256"
+    local -a hashes
+    if [[ -e $review || -L $review ]]; then
+        regular_file "$review" && mapfile -t hashes < "$review" || die "Unreadable lockfile review $review."
+        [[ ${hashes[1]:-} == "$prebuilt_lockfile" ]] || {
+            printf '%s\n' 'The prebuilt bundle used another Cargo.lock than this checkout.' >&2
+            return 1
+        }
+    fi
+    if [[ $prebuilt_id != "$(build_id_for "$upstream_version" "$upstream_commit" "$prebuilt_lockfile")" ]]; then
+        printf '%s\n' 'The prebuilt bundle was built from other patches or scripts than this checkout.' >&2
+        return 1
+    fi
+}
+
+# Installs the pinned bundle from ARCHIVE, or downloads it when ARCHIVE is empty.
+# Call it outside a condition, so that set -e stops on any failure.
+install_prebuilt() {
+    local archive=$1 directory name smoke_home
+    local -a progress=(--silent)
+    printf 'prebuilt=%s url=%s sha256=%s\n' "$prebuilt_id" "$prebuilt_url" "$prebuilt_sha256" >> "$log_file"
+    directory="$state_dir/releases/$prebuilt_id"
+    if candidate_verified "$directory"; then
+        select_build "$prebuilt_id"
+        return
+    fi
+    require_commands curl tar xz
+    if [[ -z $archive ]]; then
+        state_subdir downloads
+        download_tmp=$(mktemp -- "$state_dir/downloads/.bundle.XXXXXXXX")
+        [[ -t 2 ]] && progress=(--progress-bar)
+        printf 'Downloading %s\n' "$prebuilt_url"
+        curl --disable --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --show-error --location \
+            --retry 3 --connect-timeout 15 --max-time 1800 "${progress[@]}" -o "$download_tmp" -- "$prebuilt_url" \
+            || die 'Could not download the prebuilt bundle. Try again, or build from source with shellmargin-update --source.'
+        archive=$download_tmp
+    fi
+    regular_file "$archive" || die "No bundle at $archive."
+    [[ $(file_digest "$archive") == "$prebuilt_sha256" ]] \
+        || die 'The bundle does not match the SHA-256 pinned in this checkout. Nothing was installed.'
+    # One top-level folder of regular files, nothing else.
+    tar -tvJf "$archive" | awk '$1 !~ /^[-d]/ {bad = 1} END {exit bad}' || die 'The bundle holds unexpected file types.'
+    while IFS= read -r name; do
+        [[ $name =~ ^[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)?$ && $name != *..* ]] || die "Unexpected bundle entry $name."
+    done < <(tar -tJf "$archive")
+    if [[ -e $directory || -L $directory ]]; then
+        mv -T -- "$directory" "$(mktemp -d "$state_dir/releases/.invalid.XXXXXXXX")"
+    fi
+    incoming=$(mktemp -d "$state_dir/releases/.incoming.XXXXXXXX")
+    tar -xJf "$archive" -C "$incoming" --strip-components=1 --no-same-owner --no-same-permissions
+    chmod -R go-rwx -- "$incoming"
+    for name in codex "${runtime_helpers[@]}"; do
+        regular_file "$incoming/$name" && chmod 0500 -- "$incoming/$name"
+    done
+    candidate_verified "$incoming" || die 'The bundle failed its integrity check. Nothing was installed.'
+    smoke_home=$(mktemp -d "$incoming/.home.XXXXXXXX")
+    smoke() (
+        exec {state_lock}<&-
+        env -i HOME="$smoke_home" PATH=/usr/bin:/bin "$incoming/$1" "${@:2}"
+    )
+    [[ $(smoke codex --version) == "codex-cli $upstream_version" ]] || die 'The bundle reported an unexpected version.'
+    [[ $(smoke codex-exec-server --version) == "codex-exec-server $upstream_version" ]] \
+        || die 'The bundled exec-server reported an unexpected version.'
+    smoke codex-code-mode-host --help >> "$log_file"
+    rm -rf -- "$smoke_home"
+    mv -T -- "$incoming" "$directory"
+    incoming=
+    if [[ -n ${download_tmp:-} ]]; then
+        rm -f -- "$download_tmp"
+        download_tmp=
+    fi
+    printf 'result=passed build_id=%s origin=prebuilt\n' "$prebuilt_id" >> "$log_file"
+    select_build "$prebuilt_id"
+}
+
 mode=${1:---update}
+prebuilt=1
 case "$mode" in
     --help|-h)
-        printf '%s\n' 'Usage: shellmargin-update [--check | --stage | --verify | --rollback | --stock | --clean]' \
-            'Without options, build and select the reviewed version from this checkout.' \
-            'Developer options: --activate BUILD_ID, --review-lockfile [UPSTREAM_VERSION].'
+        printf '%s\n' 'Usage: shellmargin-update [--source | --bundle FILE | --check | --rollback | --stock | --clean]' \
+            'Without options, install and select the reviewed version from this checkout: the prebuilt' \
+            'bundle it pins, or a source build when it pins none. --source always builds from source.' \
+            '--bundle installs the pinned bundle from a file you downloaded.' \
+            'Developer options: --stage, --verify, --activate BUILD_ID, --review-lockfile [UPSTREAM_VERSION].'
         exit 0 ;;
     --activate) [[ $# == 2 ]] || die 'Supply one verified build ID.' ;;
+    --bundle) [[ $# == 2 ]] || die 'Supply the path of the downloaded bundle.' ;;
     --review-lockfile) [[ $# -le 2 ]] || die 'Supply at most one upstream version.' ;;
+    --source) [[ $# -le 1 ]] || die 'Unexpected arguments.'; mode=--update prebuilt=0 ;;
     --check|--stage|--verify|--rollback|--stock|--clean|--update) [[ $# -le 1 ]] || die 'Unexpected arguments.' ;;
     *) die 'Unknown option. See shellmargin-update --help.' ;;
 esac
@@ -324,6 +428,28 @@ case "$mode" in
         exit 0 ;;
 esac
 
+if [[ $mode == --update || $mode == --bundle ]] && [[ $current != stock ]] &&
+    older_than "$upstream_version" "${current%%_*}"; then
+    die 'This checkout would downgrade the current selection. Use a newer checkout or request a rollback.'
+fi
+state_subdir logs
+state_subdir releases
+log_file=$(mktemp "$state_dir/logs/update-XXXXXXXX.log")
+printf 'Update log %s\n' "$log_file"
+if [[ $mode == --bundle ]]; then
+    read_prebuilt || die 'This checkout pins no prebuilt bundle. Run shellmargin-update to build from source.'
+    prebuilt_matches || die 'The pinned bundle does not match this checkout.'
+    install_prebuilt "$(realpath -e -- "$2")"
+    exit 0
+fi
+if [[ $mode == --update && $prebuilt == 1 ]] && read_prebuilt; then
+    if prebuilt_matches; then
+        install_prebuilt ''
+        exit 0
+    fi
+    printf '%s\n' 'Building from source instead.' >&2
+fi
+
 require_commands git curl awk rg rustup
 if [[ $mode != --review-lockfile ]]; then
     require_commands bwrap cc c++ clang cmake make perl pkg-config protoc strip
@@ -336,15 +462,8 @@ rustup_binary=$(type -P rustup)
 rustup_home=${RUSTUP_HOME:-"$HOME/.rustup"}
 v8_env=()
 
-if [[ $mode == --update && $current != stock ]] && older_than "$upstream_version" "${current%%_*}"; then
-    die 'This checkout would downgrade the current selection. Use a newer checkout or request a rollback.'
-fi
-state_subdir logs
-state_subdir releases
 state_subdir cargo
 state_subdir target
-log_file=$(mktemp "$state_dir/logs/update-XXXXXXXX.log")
-printf 'Update log %s\n' "$log_file"
 
 version=$upstream_version
 commit=$upstream_commit
@@ -416,16 +535,8 @@ series=("$project"/patches/*.patch)
 mkdir -- "$stage/patches"
 cp -- "${series[@]}" "$stage/patches/"
 patches=("$stage"/patches/*.patch)
-patch_revision=$(
-    for patch in "${patches[@]}" "$project/patches/paths"; do file_digest "$patch"; done |
-        sha256sum | cut -d ' ' -f 1
-)
-# The verification pipeline is part of the build ID: changing how candidates are
-# tested invalidates candidates verified by an earlier pipeline.
-pipeline_revision=$(cd "$bin_dir" && sha256sum -- shellmargin-update lockfile common upstream | sha256sum | cut -d ' ' -f 1)
-input_revision=$(printf '%s\n' "$patch_revision" "$lockfile_digest" "$pipeline_revision" | sha256sum | cut -d ' ' -f 1)
-id="${version}_${commit}_${input_revision}"
-printf 'patch_revision=%s\npipeline_revision=%s\nbuild_id=%s\n' "$patch_revision" "$pipeline_revision" "$id" >> "$log_file"
+id=$(build_id_for "$version" "$commit" "$lockfile_digest" "$stage/patches")
+printf 'build_id=%s\n' "$id" >> "$log_file"
 printf 'lockfile_origin=%s\nlockfile_upstream_sha256=%s\nlockfile_sha256=%s\n' \
     "$lockfile_origin" "$lockfile_base" "$lockfile_digest" >> "$log_file"
 

@@ -2,7 +2,9 @@
 
 ## Requirements
 
-Linux x86-64 with glibc, about 20 GiB of free disk and 8 GiB of RAM. Install these with your package manager: Bash, coreutils, findutils, util-linux (`flock`), Git, curl, jq, ripgrep, rustup, a C and C++ toolchain, Clang and libclang, CMake, pkg-config, Make, Perl, protoc, binutils, the OpenSSL, ALSA and libcap development headers, and Bubblewrap with unprivileged user namespaces.
+The prebuilt bundle needs Linux x86-64, Bash, coreutils, util-linux (`flock`), Git, curl, tar and xz, and about 700 MiB of disk. Its executables are statically linked against musl, so they don't depend on the distribution's C library or OpenSSL.
+
+A source build needs Linux x86-64 with glibc, about 20 GiB of free disk and 8 GiB of RAM. Install these with your package manager: Bash, coreutils, findutils, util-linux (`flock`), Git, curl, jq, ripgrep, rustup, a C and C++ toolchain, Clang and libclang, CMake, pkg-config, Make, Perl, protoc, binutils, the OpenSSL, ALSA and libcap development headers, and Bubblewrap with unprivileged user namespaces.
 
 ```bash
 # Arch
@@ -15,7 +17,13 @@ rustup fetches the Rust version that upstream pins. `SHELLMARGIN_BUILD_JOBS` ove
 
 ## Install, update and recover
 
-`./install.sh` links the three commands into `~/.local/bin`. The checkout must stay where it is. It also moves state from the older `codex-tui` names. `shellmargin-update` fetches the pinned upstream commit, applies the reviewed `Cargo.lock` and the patches, builds the CLI and its two helpers, smoke-tests them in a clean home, and then selects them. If a build fails or is interrupted, the previous selection stays in place. `--check` reports newer upstream releases without changing anything. `--rollback` and `--stock` work offline. If the selected bundle fails its checksum, the launcher falls back to stock Codex and prints why. `./install.sh --uninstall` removes the links and `~/.local/share/shellmargin`. Codex config, login and sessions stay.
+`./install.sh` links the three commands into `~/.local/bin`. The checkout must stay where it is. It also moves state from the older `codex-tui` names.
+
+`bin/prebuilt` pins a bundle for the checkout: its build ID, the frozen `Cargo.lock` digest, the download URL and the archive's SHA-256. `shellmargin-update` first recomputes the build ID from the checkout's patches, lockfile review and scripts. If that matches, it downloads the archive over HTTPS and refuses it unless the SHA-256 matches. It accepts only regular files in one top-level folder, then checks each executable against the bundle's verification record and runs the version smoke tests before selecting it. A failed download, a digest mismatch or a failed check leaves the current selection in place. If the pin is from other inputs, for example after a local patch change, it builds from source instead. `--bundle FILE` installs the same pinned archive from a file, and `--source` always builds.
+
+The bundle comes from `.github/workflows/binary.yml`. It fetches the pinned upstream commit, configures musl with upstream's own `install-musl-build-tools.sh` from that commit, and runs `release/build-static.sh`. That script applies the reviewed lockfile and patches through `checks/patches`, verifies the musl V8 archive against upstream's trusted checksums and builds the three executables for `x86_64-unknown-linux-musl`. It also checks that they are static and smoke-tests them. `release/notices.sh` runs cargo-deny against `release/deny.toml`, which is upstream's license allow list. It writes `THIRD_PARTY_NOTICES.txt` from cargo-about, the crates' NOTICE files, the license files of bundled C and C++ sources (V8 and its third-party code, OpenSSL, bzip2, zstd, jemalloc, Oniguruma, aws-lc) and the static musl, libcap and OpenSSL. `release/package.sh` writes the archive and the `prebuilt` pin, the workflow attests the archive's build provenance, and the archive goes on a draft release.
+
+`shellmargin-update --source` fetches the pinned upstream commit, applies the reviewed `Cargo.lock` and the patches, builds the CLI and its two helpers, smoke-tests them in a clean home, and then selects them. If a build fails or is interrupted, the previous selection stays in place. `--check` reports newer upstream releases without changing anything. `--rollback` and `--stock` work offline. If the selected bundle fails its checksum, the launcher falls back to stock Codex and prints why. `./install.sh --uninstall` removes the links and `~/.local/share/shellmargin`. Codex config, login and sessions stay.
 
 Official Codex is found on `PATH`, or in mise's install directory. Set `SHELLMARGIN_STOCK` to an absolute path to choose another one.
 

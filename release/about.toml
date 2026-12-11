@@ -1,0 +1,24 @@
+# cargo-about configuration for the prebuilt bundle's THIRD_PARTY_NOTICES.txt.
+# The accepted list matches upstream Codex's cargo-deny policy (codex-rs/deny.toml)
+# and release/deny.toml. When a crate offers a choice, the first listed license is used.
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "MIT-0",
+    "0BSD",
+    "OpenSSL",
+    "Unlicense",
+    "Apache-2.0 WITH LLVM-exception",
+]
+targets = ["x86_64-unknown-linux-musl"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

@@ -24,8 +24,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep
       - name: Shell lint
         run: |
-          for script in bin/* checks/* install.sh; do bash -n "$script"; done
-          shellcheck --shell=bash --external-sources --severity=error bin/* checks/* install.sh
+          for script in bin/* checks/* release/*.sh install.sh; do bash -n "$script"; done
+          shellcheck --shell=bash --external-sources --severity=error bin/* checks/* release/*.sh install.sh
       - name: Shell regressions
         run: |
           for check in checks/*.sh; do

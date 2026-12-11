@@ -84,7 +84,7 @@ open_state
 for name in "${commands[@]}"; do
     owned_link "$name" || ln -sT -- "$bin_dir/$name" "$destination/$name"
 done
-printf 'Commands installed in %s. Run shellmargin-update to build the compact TUI.\n' "$destination"
+printf 'Commands installed in %s. Run shellmargin-update to install the compact TUI.\n' "$destination"
 if find_stock; then
     printf 'Stock Codex detected at %s.\n' "$stock_command"
 else

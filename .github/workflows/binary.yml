@@ -1,0 +1,129 @@
+name: Build prebuilt bundle
+
+# Builds the static Linux x86-64 bundle from this commit's pinned inputs, writes the
+# third-party notices, fails on a disallowed license, attests the archive's provenance
+# and attaches everything to a draft release. Publishing stays a manual step: see
+# docs/RELEASE.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag for the draft, like v0.2.0
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: prebuilt-bundle
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  build:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ inputs.tag }}
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - name: Validate tag
+        run: |
+          if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo '::error::Use a tag like v0.2.0.'
+            exit 1
+          fi
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: shellmargin
+          persist-credentials: false
+      - name: Fetch the pinned upstream commit
+        run: |
+          source shellmargin/bin/upstream
+          git init -q --template= upstream
+          git -C upstream fetch --depth=1 --no-tags https://github.com/openai/codex.git "$upstream_commit"
+          git -C upstream -c advice.detachedHead=false checkout -q FETCH_HEAD
+          [[ $(git -C upstream rev-parse HEAD) == "$upstream_commit" ]]
+      - name: Install Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.14.0
+          use-cache: false
+      # Upstream's own musl toolchain setup, from the pinned commit: musl-gcc as the linker,
+      # zig cc for C and C++, and static OpenSSL and libcap.
+      - name: Install musl build tools
+        env:
+          CODEX_MUSL_RELEASE_LINK_FLAGS: "1"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake protobuf-compiler
+          bash upstream/.github/scripts/install-musl-build-tools.sh
+          echo 'AWS_LC_SYS_NO_JITTER_ENTROPY=1' >> "$GITHUB_ENV"
+          echo "AWS_LC_SYS_NO_JITTER_ENTROPY_${TARGET//-/_}=1" >> "$GITHUB_ENV"
+      - name: Build static bundle
+        run: shellmargin/release/build-static.sh upstream "$RUNNER_TEMP/build"
+      - name: Install license tools
+        run: |
+          cargo install --locked cargo-about@0.9.3 --features cli
+          cargo install --locked cargo-deny@0.22.3
+      - name: Third-party notices and license check
+        run: |
+          tools="$RUNNER_TEMP/codex-musl-tools-$TARGET"
+          shopt -s nullglob
+          musl=(/usr/share/doc/musl/copyright)
+          libcap=("$tools"/libcap-*/src/libcap-*/License)
+          openssl=("$tools"/openssl-*/openssl-*/LICENSE.txt)
+          [[ ${#musl[@]} == 1 && -f ${musl[0]} && ${#libcap[@]} == 1 && ${#openssl[@]} == 1 ]]
+          shellmargin/release/notices.sh upstream "$RUNNER_TEMP/THIRD_PARTY_NOTICES.txt" \
+            "musl C library (static)=${musl[0]}" "libcap (static)=${libcap[0]}" \
+            "OpenSSL (static, ${openssl[0]%/LICENSE.txt})=${openssl[0]}"
+      - name: Package
+        run: |
+          shellmargin/release/package.sh "$RUNNER_TEMP/build" "$RUNNER_TEMP/THIRD_PARTY_NOTICES.txt" \
+            "$TAG" "$GITHUB_REPOSITORY"
+          cat "$RUNNER_TEMP/build/dist/prebuilt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/build/dist/*.tar.xz
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: prebuilt-bundle
+          path: ${{ runner.temp }}/build/dist/
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: prebuilt-bundle
+          path: dist
+      - name: Create draft release
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease \
+            --target "$GITHUB_SHA" --title "Shellmargin $TAG" \
+            --notes "Draft from commit $GITHUB_SHA. Review THIRD_PARTY_NOTICES.txt, commit the prebuilt file as bin/prebuilt, then publish as described in docs/RELEASE.md." \
+            dist/*
