@@ -123,6 +123,14 @@ jobs:
           path: dist
       - name: Create draft release
         run: |
+          # A rebuild replaces an earlier draft of this tag. A published release is never touched.
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ $draft != true ]]; then
+              echo "::error::$TAG is already published."
+              exit 1
+            fi
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+          fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease \
             --target "$GITHUB_SHA" --title "Shellmargin $TAG" \
             --notes "Draft from commit $GITHUB_SHA. Review THIRD_PARTY_NOTICES.txt, commit the prebuilt file as bin/prebuilt, then publish as described in docs/RELEASE.md." \

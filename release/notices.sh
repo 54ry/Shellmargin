@@ -20,7 +20,7 @@ shift 2
 target=x86_64-unknown-linux-musl
 # The packages whose binaries the bundle ships: codex, codex-exec-server, codex-code-mode-host.
 packages=(cli exec-server-cli code-mode-host)
-require_commands cargo-about cargo-deny jq rustup sha256sum
+require_commands cargo-about cargo-deny curl git jq rustup sha256sum
 [[ $(git -C "$worktree" rev-parse HEAD) == "$upstream_commit" ]] || die 'The worktree is not at the pinned upstream commit.'
 toolchain=$(sed -nE 's/^channel[[:blank:]]*=[[:blank:]]*"([0-9.]+)"[[:blank:]]*$/\1/p' "$worktree/codex-rs/rust-toolchain.toml")
 [[ $toolchain =~ $version_pattern ]] || die 'No pinned toolchain.'
@@ -56,6 +56,62 @@ jq -r '.packages[] | "\(.name) \(.version) \(.manifest_path)"' "$work/metadata.j
 jq -r '.packages[] | select(.name == "openssl-src") | "\(.name) \(.version) \(.manifest_path | sub("/Cargo.toml$"; ""))"' \
     "$work/metadata.json" >> "$work/crate-dirs"
 
+# MPL-2.0 asks whoever distributes an executable to say where the covered source is. Each
+# link names the exact version Codex locks and is checked here: a crates.io archive must
+# hash to its Cargo.lock checksum, and a Git source must hold the crate's manifest, with
+# the locked name and version, at the locked commit.
+lock_field() {
+    awk -v n="$1" -v v="$2" -v f="$3" '
+        $0 == "name = \"" n "\"" {p = 1; next}
+        p && $1 == "version" && $3 != "\"" v "\"" {p = 0}
+        p && $1 == f {gsub(/"/, "", $3); print $3; exit}
+        /^$/ {p = 0}
+    ' "$worktree/codex-rs/Cargo.lock"
+}
+manifest_matches() {
+    awk -v n="$1" -v v="$2" '
+        $1 == "name" && !name {name = $3}
+        $1 == "version" && $2 == "=" && !version {version = $3}
+        END {exit !(name == "\"" n "\"" && version == "\"" v "\"")}
+    '
+}
+jq -rs '[.[].licenses[] | select(.id == "MPL-2.0") | .used_by[].crate | "\(.name) \(.version)"] | unique[]' \
+    "$work"/about-*.json > "$work/mpl-crates"
+: > "$work/mpl-sources"
+while read -r name version; do
+    source=$(lock_field "$name" "$version" source)
+    if [[ $source == registry+https://github.com/rust-lang/crates.io-index ]]; then
+        checksum=$(lock_field "$name" "$version" checksum)
+        [[ $checksum =~ ^[a-f0-9]{64}$ ]] || die "No Cargo.lock checksum for $name $version."
+        url="https://static.crates.io/crates/$name/$name-$version.crate"
+        curl --disable --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 \
+            -o "$work/mpl.crate" -- "$url" || die "Could not download $url."
+        [[ $(file_digest "$work/mpl.crate") == "$checksum" ]] || die "$url does not match Cargo.lock."
+        printf '%s %s\n  Source: %s\n  Verified: SHA-256 %s, the checksum in Codex'"'"'s Cargo.lock.\n\n' \
+            "$name" "$version" "$url" "$checksum" >> "$work/mpl-sources"
+    elif [[ $source =~ ^git\+(https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\.git\?rev=[0-9a-f]+#([0-9a-f]{40})$ ]]; then
+        repository=${BASH_REMATCH[1]} rev=${BASH_REMATCH[2]}
+        git_dir="$work/mpl-git-${rev}"
+        if [[ ! -d $git_dir ]]; then
+            git init -q --bare -- "$git_dir"
+            git -C "$git_dir" fetch -q --depth=1 -- "$repository.git" "$rev" || die "Could not fetch $repository at $rev."
+        fi
+        path='' found=0
+        while IFS= read -r candidate; do
+            if git -C "$git_dir" show "$rev:$candidate" | manifest_matches "$name" "$version"; then
+                path=${candidate%Cargo.toml} found=1
+                break
+            fi
+        done < <(git -C "$git_dir" ls-tree -r --name-only "$rev" | grep -E '(^|/)Cargo\.toml$')
+        (( found )) || die "$repository at $rev has no manifest for $name $version."
+        printf '%s %s\n  Source: %s/tree/%s/%s\n  Verified: commit %s, the revision in Codex'"'"'s Cargo.lock, holds %sCargo.toml for %s %s.\n\n' \
+            "$name" "$version" "$repository" "$rev" "$path" "$rev" "$path" "$name" "$version" >> "$work/mpl-sources"
+    else
+        die "Unsupported source for MPL-2.0 crate $name $version: $source"
+    fi
+done < "$work/mpl-crates"
+[[ $(grep -c '^  Verified:' "$work/mpl-sources") == $(wc -l < "$work/mpl-crates") ]] || die 'An MPL-2.0 source link was not verified.'
+
 rule() { printf '\n%s\n%s\n\n' "$1" "$(printf '=%.0s' {1..78})"; }
 license_files() {
     # Bundled C and C++ sources keep their own license files below the crate root.
@@ -77,10 +133,11 @@ license_files() {
     printf '%s\n' "Third-party notices for the Shellmargin prebuilt bundle" \
         "Codex $upstream_version ($upstream_commit), $target" '' \
         'codex, codex-exec-server and codex-code-mode-host are modified builds of OpenAI Codex' \
-        '(Apache-2.0, see LICENSE and CODEX-NOTICE). They statically link the components below.' \
-        'Every component is available in source form: Rust crates from crates.io or the Git' \
-        'revision named in Codex'"'"'s Cargo.lock, and native libraries from the projects named here.' \
-        'MPL-2.0 components are unmodified; their source is at the crate repositories listed.'
+        '(Apache-2.0: see LICENSE in this bundle, and the OpenAI Codex NOTICE at the end of this' \
+        'file). They statically link the components below. Every component is available in source' \
+        'form: Rust crates from crates.io or the Git revision named in Codex'"'"'s Cargo.lock, and' \
+        'native libraries from the projects named here. MPL-2.0 components are unmodified; Part 4' \
+        'links the exact source of each one.'
 
     rule 'Part 1. Rust crates, grouped by license text'
     jq -rs '
@@ -120,6 +177,10 @@ license_files() {
         cat -- "$file"
         printf '\n'
     done
+
+    rule 'Part 4. Source of MPL-2.0 components'
+    printf '%s\n\n' 'Each link is the exact version linked into these executables, checked when this file was written.'
+    cat -- "$work/mpl-sources"
 
     rule 'OpenAI Codex NOTICE'
     cat -- "$worktree/NOTICE"
